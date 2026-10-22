@@ -1,0 +1,82 @@
+# ─────────────────────────────────────────────
+# PARASITE — .gitignore
+# ─────────────────────────────────────────────
+
+# Environment variables — NEVER commit real secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+venv/
+.venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pyc
+htmlcov/
+.coverage
+coverage.xml
+*.cover
+.hypothesis/
+
+# Node.js / Next.js
+node_modules/
+.next/
+out/
+.npm
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+*.tsbuildinfo
+next-env.d.ts
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+dump.rdb
+postgres_data/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+
+# IDE / Editor
+.vscode/settings.json
+.idea/
+*.suo
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+/logs/
+npm-debug.log*
+yarn-debug.log*
+
+# Build artifacts
+dist/
+*.tgz
