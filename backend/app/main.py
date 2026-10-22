@@ -1,0 +1,57 @@
+"""
+PARASITE Backend — Application Entry Point
+==========================================
+FastAPI application factory with CORS, router registration,
+startup events, and global exception handling.
+"""
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
+from app.api.routes import documents, health
+
+# ── Application factory ────────────────────────────────────────────────────
+
+app = FastAPI(
+    title="PARASITE API",
+    description=(
+        "Process Automation & Recognition System for Intelligent Task Execution. "
+        "Provides document record management for the PARASITE dashboard."
+    ),
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+# ── CORS ───────────────────────────────────────────────────────────────────
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── Routers ────────────────────────────────────────────────────────────────
+
+app.include_router(health.router, tags=["Health"])
+app.include_router(documents.router, prefix="/api", tags=["Documents"])
+
+# ── Global exception handler ───────────────────────────────────────────────
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return a structured error for any unhandled exception.
+
+    Intentionally does not expose internal stack traces or SQL details.
+    """
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "An internal server error occurred.",
+            "type": type(exc).__name__,
+        },
+    )

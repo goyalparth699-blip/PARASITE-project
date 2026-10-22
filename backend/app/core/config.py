@@ -1,0 +1,69 @@
+"""
+PARASITE Backend — Application Settings
+========================================
+Uses pydantic-settings to load configuration from environment variables
+or a .env file. All secrets are read from the environment; nothing is
+hardcoded here.
+"""
+
+from typing import Any
+from functools import lru_cache
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application-wide settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # ── PostgreSQL ──────────────────────────────────────────────────────────
+    postgres_user: str = "parasite_user"
+    postgres_password: str = "password"
+    postgres_db: str = "parasite_db"
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+
+    @property
+    def database_url(self) -> str:
+        """Assemble the SQLAlchemy connection string from individual parts."""
+        return (
+            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    # ── API ─────────────────────────────────────────────────────────────────
+    backend_host: str = "0.0.0.0"
+    backend_port: int = 8000
+
+    # Comma-separated list or JSON array of allowed CORS origins
+    allowed_origins_raw: str = Field(
+        default="http://localhost:3000",
+        alias="allowed_origins",
+    )
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        val = self.allowed_origins_raw.strip()
+        if val.startswith("[") and val.endswith("]"):
+            import json
+            try:
+                return [str(i) for i in json.loads(val)]
+            except Exception:
+                pass
+        return [i.strip() for i in val.split(",") if i.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance (singleton per process)."""
+    return Settings()
+
+
+# Module-level singleton for convenience imports
+settings = get_settings()
