@@ -2,68 +2,161 @@
 
 **Process Automation & Recognition System for Intelligent Task Execution**
 
-An enterprise-grade, intelligent document automation and processing platform featuring a Next.js web dashboard, FastAPI backend, PostgreSQL 16 persistence, deterministic file ingestion and deduplication (Phase II), and local AI-driven extraction and OCR (Phase III).
+An enterprise-grade, intelligent document processing and automation platform. PARASITE takes care of understanding, categorizing, extracting information from, and organizing your documents — 100% offline and locally on your computer with zero external cloud dependencies.
 
 ---
 
-## Architectural Philosophy
+## 🌟 What PARASITE Does (In Simple Words)
 
-PARASITE follows a strict design ratio:
-- **80% Deterministic Automation**: File validation, SHA-256 deduplication, deterministic timestamped renaming, folder organization, audit logging, and background filesystem event monitoring.
-- **20% Artificial Intelligence**: Local LLM document understanding, classification into structured schemas, and OCR text extraction from scanned documents.
+> *"PARASITE watches the folders you select. When a new document appears, it detects the file, extracts its text, identifies what type of document it is, extracts important information (like invoice numbers, dates, and amounts), renames it cleanly, and organizes it automatically into your library."*
 
-```
-Incoming Documents (Web Upload / Incoming Watcher)
-         │
-         ▼
-[ Stage 1: Validation ] ──► Reject executables, path traversal, >25MB
-         │
-         ▼
-[ Stage 2: Hashing ] ────► SHA-256 Checksum computed
-         │
-         ▼
-[ Stage 3: Deduplication ] ──(Duplicate)──► Stored in storage/duplicates/
-         │ (Unique)
-         ▼
-[ Stage 4: Text Extraction & OCR ] ──► pypdf / docx / Tesseract OCR
-         │
-         ▼
-[ Stage 5: Normalization ] ──────────► Unicode NFKC, control-char strip
-         │
-         ▼
-[ Stage 6: Local AI Intelligence ] ──► Ollama (Qwen 3.5 / Sulphur-2-base)
-         │
-         ▼
-[ Stage 7: Schema Validation & Scoring ] ──► Confidence score & schema checks
-         │
-         ▼
-[ Stage 8: Organization & Audit ] ──► Stored in storage/organized/<Category>/
-                                  ──► Written to PostgreSQL + Processing Logs
-```
+You don't need to learn complicated technical details or manage database records. Give PARASITE your documents, and PARASITE takes care of understanding and organizing them.
 
 ---
 
-## Technology Stack
+## 🧭 User Guide & Core Capabilities
+
+### 1. How Documents Enter the System
+* **Direct Web Upload:** Click the **Upload Document** button from any screen to upload PDFs, Word documents, images, or text files.
+* **Monitored Folders (Automatic Intake):** Set up any folder on your computer (like `storage/incoming` or your `Downloads` folder). Whenever you drop a file in that folder, PARASITE picks it up instantly, processes it, and cleans up the staging area.
+
+### 2. How Documents are Processed
+Every document runs through an intelligent 80% deterministic / 20% AI pipeline:
+1. **Intake & Security Check:** Validates file size (up to 25 MB), prevents corrupted or dangerous files, and checks format.
+2. **Duplicate Check (SHA-256):** If you upload the exact same file twice, PARASITE catches it and places it in your `duplicates/` folder without wasting resources.
+3. **Text Extraction & OCR:** Reads digital text from PDFs and DOCX files. If a document is a scanned image or raster PDF, it automatically runs **Tesseract OCR** to read the letters.
+4. **Document Classification (Local AI):** Uses a local Ollama LLM (`Qwen 3.5 9.2B`) to understand what the document is:
+   * **Invoices & Bills**
+   * **Certificates & Degrees**
+   * **Reports & Analyses**
+   * **Applications & Forms**
+   * **Identity Documents**
+5. **Key Information Extraction:** Pulls out essential details like invoice numbers, vendor names, dates, amounts, certificate titles, and credential recipients.
+6. **Clean Renaming & Organization:** Files the document into clean, organized folders (e.g. `storage/organized/Invoices/Invoice_20261116_INV1024.pdf`).
+
+### 3. Understanding Document Statuses
+* **Processed ✓:** The document was read cleanly, categorized with high confidence, and filed.
+* **Review Needed ⚠️:** PARASITE extracted the document, but wants a human to double-check because a required field was missing or confidence was borderline. You can click **[Approve Document]** right inside the viewer to confirm it.
+* **Failed ✗:** Processing couldn't finish (for example, if the file was empty or corrupted). You can click **[Retry Processing]** to re-run the pipeline anytime.
+* **Duplicate ⧉:** An identical copy of this file already exists in your library.
+
+### 4. Viewing Documents Without Downloading Them
+Clicking any document opens the **In-App Document Viewer**:
+* **PDFs:** Embedded interactive PDF viewer with browser zoom, scroll, and page navigation.
+* **Images (PNG, JPG, TIFF):** Interactive image preview with zoom in (+), zoom out (-), reset, and fit controls.
+* **Text (.txt):** Monospace text viewer with readable typography.
+* **Word Documents (.docx):** Explanatory preview card with a one-click download button.
+* **Human Information Panel:** View a concise summary, key fields (Amount, Company, Dates), what the document contains, extracted text, and processing history side-by-side.
+
+### 5. Finding Documents Quickly
+The **Documents** page gives you instant search and scannable filters:
+* **Search:** Search by filename, category, or any keyword in the document's content.
+* **Filters:** Filter by Type, Status, File Format, Date Range, Duplicates, or Needs Review.
+* **Filter Chips:** Active filters show up as chips (e.g., `Invoice ×`, `Processed ×`) with a one-click `[Clear all]` button.
+* **Views:** Switch effortlessly between **Table View** and **Cards View**.
+
+### 6. Managing Monitored Folders (Processing Workspace)
+Visit the **Processing** page to manage monitored folders:
+* See your active folders, documents processed today, and current activity.
+* Add new monitored folders with one-click presets (`storage/incoming`, `storage/inbox`).
+* Click **[Process Existing Files]** to immediately scan and process files already sitting in a folder.
+* **[Pause]** or **[Enable]** folders with one switch.
+
+### 7. Settings & Personalization
+Visit **Settings** to customize PARASITE:
+* **General:** Set your display name, default library view (Table vs Cards), and date format.
+* **Documents:** Choose default sort order and initial status filters.
+* **Processing:** Adjust the **AI Confidence Approval Threshold** slider (0% to 100%), toggle auto-processing, duplicate detection, and OCR.
+* **Privacy & Local AI:** View verification of 100% on-device processing.
+* **System Diagnostics:** Live health pinging for FastAPI, PostgreSQL, Ollama, and Tesseract.
+
+---
+
+## 🔒 100% Privacy & Local AI Guarantee
+
+PARASITE is engineered around an **offline-first, zero-cloud architecture**:
+* **Zero Cloud APIs:** No document data, text, or file hashes are ever sent to external cloud LLMs.
+* **Local OCR:** Tesseract 5.5.4 runs natively on your machine.
+* **Local LLM:** Ollama runs Qwen 3.5 locally at `http://localhost:11434`.
+* **Local Database:** PostgreSQL 16 stores your library and audit trail on `localhost:5432`.
+
+---
+
+## 🏗️ Technology Stack
 
 | Layer | Technology | Details |
 |---|---|---|
-| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS | Turbopack, Lucide Icons, Status Badges |
-| **Backend** | Python 3.12, FastAPI, Pydantic v2 | Async endpoints, multipart upload, file streaming |
-| **Database** | PostgreSQL 16 + SQLAlchemy 2.x + Alembic | Indexed UUIDs, SHA-256 indexes, JSON metadata |
-| **OCR Engine** | Tesseract OCR 5.5.4 (`pytesseract`, Pillow) | Automated fallback for scanned documents/images |
-| **Local AI Engine** | Ollama (`hf.co/SulphurAI/Sulphur-2-base:latest`) | Qwen 3.5 9.2B, JSON-constrained prompting |
-| **Filesystem Watcher** | Watchdog | Real-time monitoring of `storage/incoming` |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Recharts | Interactive charts, embedded PDF/image viewer, responsive split-screen |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2 | High-performance async REST API, inline streaming, multipart upload |
+| **Database** | PostgreSQL 16, SQLAlchemy 2.x, Alembic | Indexed UUIDs, SHA-256 collision index, user preferences store |
+| **OCR Engine** | Tesseract OCR 5.5.4 (`pytesseract`, Pillow) | Automated fallback for scanned documents and images |
+| **Local AI Engine** | Ollama (`Qwen 3.5 9.2B / Sulphur-2-base`) | Strict JSON extraction and semantic document classification |
+| **Filesystem Watcher** | Watchdog | Multi-folder dynamic background event monitoring |
 
 ---
 
-## Directory Organization
+## 🚀 Quick Start
+
+### 1. Prerequisites
+* **Node.js** ≥ 20
+* **Python** 3.12
+* **PostgreSQL** 16
+* **Tesseract OCR** (`brew install tesseract`)
+* **Ollama** (`ollama run hf.co/SulphurAI/Sulphur-2-base:latest`)
+
+### 2. Configure Environment
+```bash
+cp .env.example .env
+```
+
+### 3. Start Backend
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+Interactive API Documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+### 4. Start Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Web Application: [http://localhost:3000](http://localhost:3000)
+
+---
+
+## 🧪 Testing & Verification
+
+The test suite includes **62 automated tests** covering the full intake, OCR, AI classification, analytics, and user actions:
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest tests/ -v
+```
+
+### Test Breakdown
+* `tests/test_documents.py`: 21 tests (CRUD, pagination, filtering, persistence)
+* `tests/test_phase2_intake.py`: 16 tests (File validation, SHA-256 deduplication, organization, watcher)
+* `tests/test_phase3_intelligence.py`: 15 tests (Text extraction, Tesseract OCR, Ollama classification, schema validation)
+* `tests/test_postgres_live.py`: 2 tests (Live PostgreSQL persistence and constraint integrity)
+* `tests/test_ui_update_apis.py`: 8 tests (Analytics aggregation, watched folders management, user settings, document inline preview, retry, and approval)
+
+---
+
+## 📁 Storage Directory Structure
 
 ```
 storage/
-├── original/       # Exact byte-for-byte copies of ingested files
-├── incoming/       # Monitored drop-folder for automatic Watchdog ingestion
-├── duplicates/     # Files flagged as SHA-256 duplicates
-└── organized/      # Deterministically categorized and renamed files
+├── original/       # Byte-for-byte exact copies of all ingested files
+├── incoming/       # Monitored drop-folder for automatic Watchdog intake
+├── duplicates/     # Quarantined duplicate files identified by SHA-256
+└── organized/      # Deterministically organized category folders
     ├── Invoices/
     ├── Certificates/
     ├── Reports/
@@ -74,106 +167,6 @@ storage/
 
 ---
 
-## Prerequisites
+## 📄 License
 
-| Tool | Version | Purpose |
-|---|---|---|
-| **Node.js** | ≥ 20 | Next.js frontend |
-| **Python** | 3.12 | FastAPI backend services |
-| **PostgreSQL** | 16 | Relational persistence & audit trail |
-| **Tesseract OCR** | ≥ 5.0 | Optical character recognition |
-| **Ollama** | Latest | Local LLM server running Qwen 3.5 |
-
----
-
-## Quick Start
-
-### 1 — Clone and enter repository
-```bash
-git clone https://github.com/goyalparth699-blip/PARASITE-project.git
-cd PARASITE-project
-```
-
-### 2 — Configure environment
-```bash
-cp .env.example .env
-# Verify POSTGRES credentials and OLLAMA_BASE_URL (http://localhost:11434)
-```
-
-### 3 — Start PostgreSQL & Ollama
-```bash
-# PostgreSQL
-brew services start postgresql@16
-
-# Ollama (in a separate terminal)
-ollama run hf.co/SulphurAI/Sulphur-2-base:latest
-```
-
-### 4 — Start Backend
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-API Documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
-
-### 5 — Start Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Web Dashboard: [http://localhost:3000](http://localhost:3000)
-
----
-
-## API Reference
-
-### Document Management & Processing
-| Method | Route | Description |
-|---|---|---|
-| `POST` | `/api/documents/upload` | Upload document file and execute full pipeline |
-| `GET` | `/api/documents` | List records with status/search filters and pagination |
-| `GET` | `/api/documents/{id}` | Retrieve single record with metadata and logs |
-| `PATCH` | `/api/documents/{id}` | Update document record fields |
-| `GET` | `/api/documents/{id}/logs` | Retrieve chronological audit trail for document |
-| `GET` | `/api/documents/{id}/download` | Stream and download original stored document |
-| `GET` | `/api/logs` | Global audit trail of recent processing logs |
-
-### Background Automations
-| Method | Route | Description |
-|---|---|---|
-| `GET` | `/api/watcher/status` | Get incoming folder watcher state |
-| `POST` | `/api/watcher/start` | Start incoming folder watcher |
-| `POST` | `/api/watcher/stop` | Stop incoming folder watcher |
-
----
-
-## Testing & Verification
-
-The test suite includes 54 automated unit and integration tests covering all three phases:
-
-```bash
-cd backend
-source .venv/bin/activate
-pytest tests/ -v
-```
-
-### Test Breakdown
-- `tests/test_documents.py`: 21 tests (Phase I CRUD, pagination, filtering, persistence)
-- `tests/test_phase2_intake.py`: 16 tests (Phase II file validation, SHA-256 deduplication, organization, watcher)
-- `tests/test_phase3_intelligence.py`: 15 tests (Phase III text extraction, Tesseract OCR, Ollama AI classification, schema validation)
-- `tests/test_postgres_live.py`: 2 tests (Live PostgreSQL 16 persistence, table constraints, and duplicate checks)
-
----
-
-## Project Status
-
-- [x] **Phase 1 — Foundation & Web Dashboard**: Complete
-- [x] **Phase 2 — Core Document Intake & Deterministic Automation**: Complete
-- [x] **Phase 3 — Intelligent Processing & Local AI (OCR & LLM)**: Complete
-- [ ] **Phase 4 — Advanced Workflow Engine & Custom Automation Rules**: Planned
-- [ ] **Phase 5 — Production Hardening & Analytics**: Planned
+Educational and research project for Process Automation & Recognition System for Intelligent Task Execution (PARASITE).
