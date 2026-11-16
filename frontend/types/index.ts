@@ -30,6 +30,7 @@ export interface ProcessingLog {
 
 export interface Document {
   id: string;
+  user_id?: string | null;
   original_filename: string;
   stored_filename?: string | null;
   file_path?: string | null;
@@ -234,4 +235,41 @@ export interface DashboardSummary {
   duplicate: number;
   review_required: number;
   recent: Document[];
+}
+
+// ── User & Authentication ───────────────────────────────────────────────────
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface RegisterPayload {
+  email: string;
+  display_name: string;
+  password: string;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export interface UpdateProfilePayload {
+  display_name: string;
 }

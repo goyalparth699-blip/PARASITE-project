@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { getAnalytics } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { TopBar } from "@/components/layout/TopBar";
 import { StatsCard } from "@/components/documents/StatsCard";
 import { RecentDocuments } from "@/components/documents/RecentDocuments";
@@ -49,6 +50,7 @@ import type { DashboardAnalyticsResponse } from "@/types";
 type TimeRangeOption = "today" | "7d" | "30d" | "all";
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const [data, setData] = useState<DashboardAnalyticsResponse | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("all");
   const [loading, setLoading] = useState(true);
@@ -91,6 +93,24 @@ export default function DashboardPage() {
       />
 
       <div className="flex-1 p-6 space-y-6">
+        {/* ── Personalized Greeting Banner ───────────────────────────────── */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between rounded-xl border border-white/[0.08] bg-gradient-to-r from-indigo-950/40 via-[#0d0d14] to-[#0a0a0c] p-5 shadow-sm">
+          <div>
+            <h2 className="text-lg font-semibold text-white">
+              Welcome back, {user?.display_name || "Parth Goyal"} 👋
+            </h2>
+            <p className="mt-1 text-xs text-white/50">
+              Here is what PARASITE has automated, classified, and organized across your workspace.
+            </p>
+          </div>
+          <div className="mt-3 sm:mt-0 flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+              Logged in as {user?.email || "parth@parasite.local"}
+            </span>
+          </div>
+        </div>
+
         {/* ── Control Header: Time Period Selector & Actions ────────────── */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           {/* Time range pills */}

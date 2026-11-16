@@ -11,14 +11,20 @@
  */
 
 import type {
+  ChangePasswordPayload,
   CreateDocumentPayload,
   DashboardAnalyticsResponse,
   Document,
   DocumentListResponse,
   DocumentUploadResponse,
   FolderScanResponse,
+  LoginPayload,
   ProcessingLog,
+  RegisterPayload,
+  TokenResponse,
   UpdateDocumentPayload,
+  UpdateProfilePayload,
+  User,
   UserSettings,
   WatchedFolder,
   WatchedFolderCreatePayload,
@@ -44,6 +50,41 @@ export class ApiError extends Error {
   }
 }
 
+// ── Auth helper ──────────────────────────────────────────────────────────────
+
+export function getStoredToken(): string | null {
+  if (typeof window !== "undefined") {
+    try {
+      return localStorage.getItem("parasite_auth_token");
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function setStoredToken(token: string | null): void {
+  if (typeof window !== "undefined") {
+    try {
+      if (token) {
+        localStorage.setItem("parasite_auth_token", token);
+      } else {
+        localStorage.removeItem("parasite_auth_token");
+      }
+    } catch {
+      // Ignore storage errors in private mode
+    }
+  }
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const token = getStoredToken();
+  if (token) {
+    return { Authorization: `Bearer ${token}` };
+  }
+  return {};
+}
+
 // ── Internal fetch helper ────────────────────────────────────────────────────
 
 async function apiFetch<T>(
@@ -54,9 +95,14 @@ async function apiFetch<T>(
 
   let response: Response;
   try {
+    const authHeaders = getAuthHeaders();
     response = await fetch(url, {
-      headers: { "Content-Type": "application/json", ...options.headers },
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+        ...options.headers,
+      },
     });
   } catch (networkError) {
     // Network-level failure (e.g. backend not running)
@@ -184,8 +230,12 @@ export async function uploadDocument(
   const url = `${API_BASE_URL}/api/documents/upload`;
   let response: Response;
   try {
+    const authHeaders = getAuthHeaders();
     response = await fetch(url, {
       method: "POST",
+      headers: {
+        ...authHeaders,
+      },
       body: formData,
     });
   } catch (networkError) {
@@ -315,4 +365,48 @@ export async function startWatcher(): Promise<WatcherStatus> {
 
 export async function stopWatcher(): Promise<WatcherStatus> {
   return apiFetch<WatcherStatus>("/api/watcher/stop", { method: "POST" });
+}
+
+// ── Authentication & User Account ───────────────────────────────────────────
+
+export async function loginUser(payload: LoginPayload): Promise<TokenResponse> {
+  const data = await apiFetch<TokenResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  setStoredToken(data.access_token);
+  return data;
+}
+
+export async function registerUser(payload: RegisterPayload): Promise<TokenResponse> {
+  const data = await apiFetch<TokenResponse>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  setStoredToken(data.access_token);
+  return data;
+}
+
+export async function getCurrentUser(): Promise<User> {
+  return apiFetch<User>("/api/auth/me");
+}
+
+export async function updateUserProfile(payload: UpdateProfilePayload): Promise<User> {
+  return apiFetch<User>("/api/auth/profile", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function changePassword(payload: ChangePasswordPayload): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function seedDemoUser(): Promise<User> {
+  return apiFetch<User>("/api/auth/seed-demo", {
+    method: "POST",
+  });
 }
