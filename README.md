@@ -62,8 +62,17 @@ Visit the **Processing** page to manage monitored folders:
 * Click **[Process Existing Files]** to immediately scan and process files already sitting in a folder.
 * **[Pause]** or **[Enable]** folders with one switch.
 
-### 7. Settings & Personalization
+### 7. User Authentication & Account Security
+PARASITE features database-backed authentication and session protection:
+* **User Accounts:** Users register with email, display name, and password, securely stored in the PostgreSQL `users` table.
+* **Bcrypt Password Hashing:** Salted hashes generated via 12-round bcrypt; plaintext passwords are never stored or logged.
+* **JWT Bearer Sessions:** Stateless tokens signed with HS256 algorithm; session persists across browser refreshes.
+* **Viva Quick Demo Account:** Instant one-click login for demonstration: `parth@parasite.local` / `password123`.
+* **Account Settings:** Live profile editing (display name), password changing with verification, and clean logout.
+
+### 8. Settings & Personalization
 Visit **Settings** to customize PARASITE:
+* **Account & Security:** Manage user profile, change password, and sign out.
 * **General:** Set your display name, default library view (Table vs Cards), and date format.
 * **Documents:** Choose default sort order and initial status filters.
 * **Processing:** Adjust the **AI Confidence Approval Threshold** slider (0% to 100%), toggle auto-processing, duplicate detection, and OCR.
@@ -86,9 +95,9 @@ PARASITE is engineered around an **offline-first, zero-cloud architecture**:
 
 | Layer | Technology | Details |
 |---|---|---|
-| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Recharts | Interactive charts, embedded PDF/image viewer, responsive split-screen |
-| **Backend** | Python 3.12, FastAPI, Pydantic v2 | High-performance async REST API, inline streaming, multipart upload |
-| **Database** | PostgreSQL 16, SQLAlchemy 2.x, Alembic | Indexed UUIDs, SHA-256 collision index, user preferences store |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS, Recharts | Interactive charts, embedded PDF/image viewer, Auth Guard, responsive split-screen |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2, PyJWT, Bcrypt | High-performance async REST API, JWT auth, inline streaming, multipart upload |
+| **Database** | PostgreSQL 16, SQLAlchemy 2.x, Alembic | Indexed UUIDs, users table, document ownership FK, SHA-256 collision index |
 | **OCR Engine** | Tesseract OCR 5.5.4 (`pytesseract`, Pillow) | Automated fallback for scanned documents and images |
 | **Local AI Engine** | Ollama (`Qwen 3.5 9.2B / Sulphur-2-base`) | Strict JSON extraction and semantic document classification |
 | **Filesystem Watcher** | Watchdog | Multi-folder dynamic background event monitoring |
@@ -128,11 +137,16 @@ npm run dev
 ```
 Web Application: [http://localhost:3000](http://localhost:3000)
 
+**Default Demo Credentials:**
+- Email: `parth@parasite.local`
+- Password: `password123`
+*(Or click `[ Fill Demo Account ]` on `/login` for one-click access)*
+
 ---
 
 ## 🧪 Testing & Verification
 
-The test suite includes **62 automated tests** covering the full intake, OCR, AI classification, analytics, and user actions:
+The test suite includes **70 automated tests** covering the full intake, OCR, AI classification, authentication, analytics, and user actions:
 
 ```bash
 cd backend
@@ -141,6 +155,7 @@ pytest tests/ -v
 ```
 
 ### Test Breakdown
+* `tests/test_auth_api.py`: 8 tests (Registration, JWT issuance, login, profile update, password change, document user ownership)
 * `tests/test_documents.py`: 21 tests (CRUD, pagination, filtering, persistence)
 * `tests/test_phase2_intake.py`: 16 tests (File validation, SHA-256 deduplication, organization, watcher)
 * `tests/test_phase3_intelligence.py`: 15 tests (Text extraction, Tesseract OCR, Ollama classification, schema validation)
