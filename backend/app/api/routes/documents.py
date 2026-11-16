@@ -307,6 +307,87 @@ def download_document(
     )
 
 
+@router.get(
+    "/documents/{document_id}/preview",
+    summary="Preview stored document file inline",
+    description="Streams the stored document file inline for embedded browser viewing (PDF/Image/Text).",
+)
+def preview_document(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    doc = document_service.get_document(db, document_id)
+    if not doc.file_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This document record has no physical file stored on disk.",
+        )
+
+    root = storage_service.get_storage_root()
+    target_path = (root.parent / doc.file_path).resolve()
+
+    if not target_path.exists() or not target_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file could not be found on the server filesystem.",
+        )
+
+    try:
+        target_path.relative_to(root.parent)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access to path outside storage root is prohibited.",
+        )
+
+    media_type = doc.mime_type or "application/octet-stream"
+    ext = target_path.suffix.lower()
+    if ext == ".pdf":
+        media_type = "application/pdf"
+    elif ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        media_type = f"image/{ext.lstrip('.')}"
+        if ext == ".jpg":
+            media_type = "image/jpeg"
+    elif ext == ".txt":
+        media_type = "text/plain; charset=utf-8"
+
+    return FileResponse(
+        path=str(target_path),
+        filename=doc.original_filename,
+        media_type=media_type,
+        content_disposition_type="inline",
+    )
+
+
+@router.post(
+    "/documents/{document_id}/retry",
+    response_model=DocumentResponse,
+    summary="Retry processing for a document",
+    description="Re-runs text extraction and AI classification on an existing document file.",
+)
+def retry_document_endpoint(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> DocumentResponse:
+    doc = pipeline_service.retry_document(db, document_id)
+    return DocumentResponse.model_validate(doc)
+
+
+@router.post(
+    "/documents/{document_id}/approve",
+    response_model=DocumentResponse,
+    summary="Approve document after human review",
+    description="Marks a review_required document as processed.",
+)
+def approve_document_endpoint(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> DocumentResponse:
+    doc = pipeline_service.approve_document(db, document_id)
+    return DocumentResponse.model_validate(doc)
+
+
+
 # ── Watcher Endpoints ───────────────────────────────────────────────────────
 
 

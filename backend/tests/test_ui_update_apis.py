@@ -144,3 +144,32 @@ class TestDocumentFilterAndSortAPI:
             "/api/documents?document_type=Invoices&file_type=pdf&sort_by=file_size_bytes&sort_order=asc"
         )
         assert resp_filtered.status_code == 200
+
+
+class TestDocumentActionsAPI:
+    def test_preview_approve_and_retry(self):
+        # 1. Upload a document
+        pdf_content = b"%PDF-1.4\n1 0 obj\n<< /Title (Invoice INV-999) >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
+        upload_resp = client.post(
+            "/api/documents/upload",
+            files={"file": ("test_invoice_action.pdf", pdf_content, "application/pdf")},
+        )
+        assert upload_resp.status_code == 201
+        doc_id = upload_resp.json()["document"]["id"]
+
+        # 2. Test Preview endpoint
+        preview_resp = client.get(f"/api/documents/{doc_id}/preview")
+        assert preview_resp.status_code == 200
+        assert "inline" in preview_resp.headers.get("content-disposition", "")
+        assert preview_resp.headers.get("content-type") == "application/pdf"
+
+        # 3. Test Approve endpoint
+        approve_resp = client.post(f"/api/documents/{doc_id}/approve")
+        assert approve_resp.status_code == 200
+        assert approve_resp.json()["status"] == "processed"
+
+        # 4. Test Retry endpoint
+        retry_resp = client.post(f"/api/documents/{doc_id}/retry")
+        assert retry_resp.status_code == 200
+        assert retry_resp.json()["id"] == doc_id
+

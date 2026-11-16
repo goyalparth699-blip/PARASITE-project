@@ -229,6 +229,22 @@ export function getDownloadUrl(id: string): string {
   return `${API_BASE_URL}/api/documents/${id}/download`;
 }
 
+export function getPreviewUrl(id: string): string {
+  return `${API_BASE_URL}/api/documents/${id}/preview`;
+}
+
+export async function retryDocument(id: string): Promise<Document> {
+  return apiFetch<Document>(`/api/documents/${id}/retry`, {
+    method: "POST",
+  });
+}
+
+export async function approveDocument(id: string): Promise<Document> {
+  return apiFetch<Document>(`/api/documents/${id}/approve`, {
+    method: "POST",
+  });
+}
+
 // ── Watched Folders ──────────────────────────────────────────────────────────
 
 export async function getWatchedFolders(): Promise<WatchedFolder[]> {

@@ -258,3 +258,114 @@ def process_uploaded_bytes(
     )
 
     return doc, False, None
+
+
+def retry_document(db: Session, document_id: uuid.UUID) -> Document:
+    """Re-runs the extraction and AI classification pipeline on an existing document."""
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found.",
+        )
+
+    root = storage_service.get_storage_root()
+    target_path = None
+    if doc.file_path:
+        cand = (root.parent / doc.file_path).resolve()
+        if cand.exists() and cand.is_file():
+            target_path = cand
+
+    if not target_path and doc.stored_filename:
+        cand = (root / "original" / doc.stored_filename).resolve()
+        if cand.exists() and cand.is_file():
+            target_path = cand
+
+    if not target_path or not target_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Original document file could not be located on the server filesystem.",
+        )
+
+    with open(target_path, "rb") as f:
+        file_bytes = f.read()
+
+    clean_filename = storage_service.sanitize_filename(doc.original_filename)
+    detected_mime = doc.mime_type or "application/octet-stream"
+
+    # Re-extract
+    extraction_res = extraction_service.extract_text_from_bytes(
+        file_bytes, clean_filename, detected_mime
+    )
+    normalized_text = normalization_service.clean_text(extraction_res.text)
+
+    # Re-classify
+    if normalized_text and len(normalized_text.strip()) >= 20:
+        ai_result = ai_service.analyze_document_text(normalized_text)
+    else:
+        ai_result = ai_service._deterministic_fallback(
+            f"{doc.original_filename}\n{normalized_text}"
+        )
+
+    inferred_cat = infer_deterministic_category(doc.original_filename)
+    resolved_category = inferred_cat if inferred_cat != "Other" else normalize_category_name(ai_result.document_type)
+
+    validation_res = schema_validation_service.validate_and_score(
+        document_type=ai_result.document_type,
+        extracted_fields=ai_result.fields,
+        ai_confidence=ai_result.confidence,
+    )
+
+    metadata_payload = {
+        "summary": ai_result.summary,
+        "classification_source": ai_result.source,
+        "extraction_method": extraction_res.method,
+        "fields": validation_res.cleaned_fields,
+    }
+    if validation_res.validation_errors:
+        metadata_payload["validation_errors"] = validation_res.validation_errors
+
+    final_status = DocumentStatus.PROCESSED if validation_res.status == "processed" else DocumentStatus.REVIEW_REQUIRED
+
+    doc.document_type = resolved_category
+    doc.confidence_score = validation_res.confidence_score
+    doc.extracted_text = normalized_text[:10000] if normalized_text else None
+    doc.extracted_metadata = metadata_payload
+    doc.status = final_status
+    doc.error_detail = "; ".join(validation_res.validation_errors) if validation_res.validation_errors else None
+
+    log_service.record_log(
+        db,
+        doc.id,
+        "retry",
+        "info",
+        f"Manual document re-processing executed (status: {final_status}).",
+    )
+
+    db.commit()
+    db.refresh(doc)
+    return doc
+
+
+def approve_document(db: Session, document_id: uuid.UUID) -> Document:
+    """Manually mark a document as approved/processed."""
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found.",
+        )
+
+    doc.status = DocumentStatus.PROCESSED
+    doc.error_detail = None
+    log_service.record_log(
+        db,
+        doc.id,
+        "approval",
+        "success",
+        "Document was manually reviewed and approved by user.",
+    )
+    db.commit()
+    db.refresh(doc)
+    return doc
+
