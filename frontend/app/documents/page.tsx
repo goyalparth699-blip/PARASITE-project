@@ -12,11 +12,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Search, Filter } from "lucide-react";
+import { Search, Filter, Upload } from "lucide-react";
 
 import { listDocuments } from "@/lib/api";
 import { TopBar } from "@/components/layout/TopBar";
 import { DocumentRow } from "@/components/documents/DocumentRow";
+import { UploadModal } from "@/components/documents/UploadModal";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
@@ -27,6 +28,8 @@ const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "pending", label: "Pending" },
   { value: "processing", label: "Processing" },
   { value: "processed", label: "Processed" },
+  { value: "duplicate", label: "Duplicate" },
+  { value: "review_required", label: "Review Required" },
   { value: "failed", label: "Failed" },
 ];
 
@@ -35,6 +38,7 @@ export default function DocumentsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -110,7 +114,25 @@ export default function DocumentsPage() {
               ))}
             </select>
           </div>
+
+          {/* Upload Button */}
+          <button
+            type="button"
+            onClick={() => setIsUploadOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors whitespace-nowrap"
+          >
+            <Upload className="h-4 w-4" />
+            Upload Document
+          </button>
         </div>
+
+        <UploadModal
+          isOpen={isUploadOpen}
+          onClose={() => setIsUploadOpen(false)}
+          onUploaded={() => {
+            fetchDocuments();
+          }}
+        />
 
         {/* ── Loading ───────────────────────────────────────────────── */}
         {loading && (

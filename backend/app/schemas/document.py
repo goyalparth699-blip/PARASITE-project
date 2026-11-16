@@ -3,24 +3,26 @@ PARASITE Backend — Pydantic Schemas for Document Records
 =========================================================
 Defines the request and response shapes used by the API layer.
 Pydantic v2 with strict validation — no raw ORM objects escape the API boundary.
-
-Schema hierarchy:
-  DocumentBase         — shared read fields
-    └── DocumentCreate — fields required to create a record (POST body)
-    └── DocumentUpdate — fields that can be changed (PATCH body, all optional)
-  DocumentResponse     — full record returned to the client
-  DocumentListResponse — paginated/filtered list envelope
 """
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.processing_log import ProcessingLogResponse
+
 # ── Allowed status literals ────────────────────────────────────────────────
 
-DocumentStatusLiteral = Literal["pending", "processing", "processed", "failed"]
+DocumentStatusLiteral = Literal[
+    "pending",
+    "processing",
+    "processed",
+    "failed",
+    "duplicate",
+    "review_required",
+]
 
 
 # ── Base ───────────────────────────────────────────────────────────────────
@@ -54,21 +56,19 @@ class DocumentBase(BaseModel):
 
 
 class DocumentCreate(DocumentBase):
-    """Request body for POST /api/documents.
+    """Request body for POST /api/documents."""
 
-    Status is always initialised to 'pending' by the service layer;
-    callers cannot set it at creation time.
-    """
+    stored_filename: str | None = Field(default=None, max_length=512)
+    file_path: str | None = Field(default=None, max_length=1024)
+    mime_type: str | None = Field(default=None, max_length=128)
+    sha256_hash: str | None = Field(default=None, max_length=64)
 
 
 # ── Update (PATCH body) ────────────────────────────────────────────────────
 
 
 class DocumentUpdate(BaseModel):
-    """Request body for PATCH /api/documents/{id}.
-
-    All fields are optional — only the provided fields are applied.
-    """
+    """Request body for PATCH /api/documents/{id}. All fields optional."""
 
     original_filename: str | None = Field(
         default=None,
@@ -76,42 +76,66 @@ class DocumentUpdate(BaseModel):
         max_length=512,
         description="Updated filename.",
     )
+    stored_filename: str | None = Field(default=None, max_length=512)
+    file_path: str | None = Field(default=None, max_length=1024)
     document_type: str | None = Field(
         default=None,
         max_length=128,
         description="Updated MIME type or category.",
     )
+    mime_type: str | None = Field(default=None, max_length=128)
     file_size_bytes: int | None = Field(
         default=None,
         ge=0,
         description="Updated file size in bytes.",
     )
+    sha256_hash: str | None = Field(default=None, max_length=64)
     status: DocumentStatusLiteral | None = Field(
         default=None,
         description="New processing status.",
     )
     error_detail: str | None = Field(
         default=None,
-        description="Error description, used when transitioning to 'failed'.",
+        description="Error description, used when transitioning to 'failed' or 'review_required'.",
     )
+    extracted_text: str | None = Field(default=None, description="Extracted plain/OCR text.")
+    extracted_metadata: dict[str, Any] | None = Field(default=None, description="Structured fields.")
+    confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 # ── Response ───────────────────────────────────────────────────────────────
 
 
 class DocumentResponse(DocumentBase):
-    """Full document record returned by the API.
-
-    model_config = from_attributes allows Pydantic to read from ORM instances.
-    """
+    """Full document record returned by the API."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID = Field(description="Stable UUID identifying this document.")
+    stored_filename: str | None = Field(default=None, description="Deterministic organized filename.")
+    file_path: str | None = Field(default=None, description="Stored path on server.")
+    mime_type: str | None = Field(default=None, description="Detected MIME type.")
+    sha256_hash: str | None = Field(default=None, description="SHA-256 content checksum.")
     status: DocumentStatusLiteral = Field(description="Current processing status.")
     error_detail: str | None = Field(default=None, description="Error detail if failed.")
+    extracted_text: str | None = Field(default=None, description="Extracted or OCR text content.")
+    extracted_metadata: dict[str, Any] | None = Field(default=None, description="Structured metadata extracted by AI.")
+    confidence_score: float | None = Field(default=None, description="Extraction confidence score.")
     created_at: datetime = Field(description="UTC timestamp of record creation.")
     updated_at: datetime = Field(description="UTC timestamp of last modification.")
+    logs: list[ProcessingLogResponse] = Field(default_factory=list, description="Processing log history.")
+
+
+# ── Upload Response ────────────────────────────────────────────────────────
+
+
+class DocumentUploadResponse(BaseModel):
+    """Response returned upon uploading or processing a document."""
+
+    document: DocumentResponse = Field(description="Created or existing document record.")
+    is_duplicate: bool = Field(description="Whether this document was recognized as a content duplicate.")
+    duplicate_of_id: uuid.UUID | None = Field(default=None, description="Original document UUID if duplicate.")
+    message: str = Field(description="Human-readable result summary.")
 
 
 # ── List envelope ──────────────────────────────────────────────────────────

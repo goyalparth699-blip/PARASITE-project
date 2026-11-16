@@ -98,3 +98,52 @@ class TestLivePostgresPersistence:
         items = list_resp.json()["items"]
         assert len(items) == 1
         assert items[0]["id"] == doc_id
+
+    def test_live_postgres_phase2_upload_and_duplicate(self, live_client):
+        """P2-01 through P2-09: Live PostgreSQL upload and duplicate detection test."""
+        unique_content = f"PARASITE Phase 2 Live Test content {uuid.uuid4()}".encode("utf-8")
+        test_filename = f"invoice_live_{uuid.uuid4().hex[:6]}.txt"
+
+        # 1. First upload
+        resp1 = live_client.post(
+            "/api/documents/upload",
+            files={"file": (test_filename, unique_content, "text/plain")},
+        )
+        assert resp1.status_code == 201
+        data1 = resp1.json()
+        assert data1["is_duplicate"] is False
+        doc1 = data1["document"]
+        assert doc1["sha256_hash"] is not None
+        assert doc1["stored_filename"] is not None
+        assert doc1["file_path"] is not None
+        assert doc1["status"] in ("processed", "review_required", "pending")
+
+        # 2. Verify rows in PostgreSQL directly
+        db = SessionLocal()
+        try:
+            row = db.execute(
+                text("SELECT id, sha256_hash, stored_filename, status FROM documents WHERE id = :id"),
+                {"id": doc1["id"]},
+            ).mappings().first()
+            assert row is not None
+            assert row["sha256_hash"] == doc1["sha256_hash"]
+
+            log_count = db.execute(
+                text("SELECT count(*) FROM processing_logs WHERE document_id = :id"),
+                {"id": doc1["id"]},
+            ).scalar()
+            assert log_count > 0, "Processing logs should be written to Postgres"
+        finally:
+            db.close()
+
+        # 3. Second upload with identical content (duplicate test)
+        resp2 = live_client.post(
+            "/api/documents/upload",
+            files={"file": (f"copy_{test_filename}", unique_content, "text/plain")},
+        )
+        assert resp2.status_code == 201
+        data2 = resp2.json()
+        assert data2["is_duplicate"] is True
+        assert data2["duplicate_of_id"] == doc1["id"]
+        assert data2["document"]["status"] == "duplicate"
+

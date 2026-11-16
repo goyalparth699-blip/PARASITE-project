@@ -81,6 +81,16 @@ export const STATUS_CONFIG: Record<DocumentStatus, StatusConfig> = {
     className: "bg-red-500/15 text-red-400 ring-1 ring-red-500/30",
     dotClassName: "bg-red-400",
   },
+  duplicate: {
+    label: "Duplicate",
+    className: "bg-purple-500/15 text-purple-400 ring-1 ring-purple-500/30",
+    dotClassName: "bg-purple-400",
+  },
+  review_required: {
+    label: "Review Needed",
+    className: "bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30",
+    dotClassName: "bg-amber-400",
+  },
 };
 
 /**

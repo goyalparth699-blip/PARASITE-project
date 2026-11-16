@@ -14,7 +14,10 @@ import type {
   CreateDocumentPayload,
   Document,
   DocumentListResponse,
+  DocumentUploadResponse,
+  ProcessingLog,
   UpdateDocumentPayload,
+  WatcherStatus,
 } from "@/types";
 
 // ── Configuration ────────────────────────────────────────────────────────────
@@ -135,4 +138,72 @@ export async function updateDocument(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export async function uploadDocument(
+  file: File
+): Promise<DocumentUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const url = `${API_BASE_URL}/api/documents/upload`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      body: formData,
+    });
+  } catch (networkError) {
+    throw new ApiError(
+      0,
+      `Cannot reach the PARASITE API at ${API_BASE_URL}. Ensure the backend server is running.`,
+      networkError
+    );
+  }
+
+  if (!response.ok) {
+    let detail: unknown;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = await response.text();
+    }
+    const message =
+      typeof detail === "object" &&
+      detail !== null &&
+      "detail" in detail &&
+      typeof (detail as { detail: unknown }).detail === "string"
+        ? (detail as { detail: string }).detail
+        : `HTTP ${response.status} ${response.statusText}`;
+
+    throw new ApiError(response.status, message, detail);
+  }
+
+  return response.json() as Promise<DocumentUploadResponse>;
+}
+
+export async function getDocumentLogs(id: string): Promise<ProcessingLog[]> {
+  return apiFetch<ProcessingLog[]>(`/api/documents/${id}/logs`);
+}
+
+export async function getRecentLogs(limit = 100): Promise<ProcessingLog[]> {
+  return apiFetch<ProcessingLog[]>(`/api/logs?limit=${limit}`);
+}
+
+export function getDownloadUrl(id: string): string {
+  return `${API_BASE_URL}/api/documents/${id}/download`;
+}
+
+// ── Watcher ──────────────────────────────────────────────────────────────────
+
+export async function getWatcherStatus(): Promise<WatcherStatus> {
+  return apiFetch<WatcherStatus>("/api/watcher/status");
+}
+
+export async function startWatcher(): Promise<WatcherStatus> {
+  return apiFetch<WatcherStatus>("/api/watcher/start", { method: "POST" });
+}
+
+export async function stopWatcher(): Promise<WatcherStatus> {
+  return apiFetch<WatcherStatus>("/api/watcher/stop", { method: "POST" });
 }

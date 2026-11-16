@@ -4,20 +4,13 @@ PARASITE Backend — Document Service Layer
 Encapsulates all database operations for documents.
 Route handlers call these functions instead of writing SQL/ORM queries
 directly, keeping the API layer thin and the business logic testable.
-
-Each function:
-- Accepts a SQLAlchemy Session.
-- Returns an ORM model or raises an appropriate HTTPException.
-- Does not commit — callers decide when to commit so they can
-  combine multiple operations in a single transaction when needed.
-  (For Phase 1, each route commits immediately after one operation.)
 """
 
 import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.document import Document
 from app.schemas.document import DocumentCreate, DocumentUpdate
@@ -37,6 +30,10 @@ def create_document(db: Session, payload: DocumentCreate) -> Document:
         original_filename=payload.original_filename,
         document_type=payload.document_type,
         file_size_bytes=payload.file_size_bytes,
+        stored_filename=getattr(payload, "stored_filename", None),
+        file_path=getattr(payload, "file_path", None),
+        mime_type=getattr(payload, "mime_type", None),
+        sha256_hash=getattr(payload, "sha256_hash", None),
         status="pending",
     )
     db.add(doc)
@@ -46,12 +43,17 @@ def create_document(db: Session, payload: DocumentCreate) -> Document:
 
 
 def get_document(db: Session, document_id: uuid.UUID) -> Document:
-    """Retrieve a single document by its UUID.
+    """Retrieve a single document by its UUID with logs loaded.
 
     Raises:
         HTTPException 404: When no document with the given ID exists.
     """
-    doc = db.get(Document, document_id)
+    stmt = (
+        select(Document)
+        .options(selectinload(Document.logs))
+        .where(Document.id == document_id)
+    )
+    doc = db.execute(stmt).scalars().first()
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -97,6 +99,7 @@ def list_documents(
     # Apply ordering and pagination
     page_query = (
         base_query
+        .options(selectinload(Document.logs))
         .order_by(Document.created_at.desc())
         .offset(skip)
         .limit(limit)

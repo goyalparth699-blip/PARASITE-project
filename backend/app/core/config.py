@@ -37,6 +37,21 @@ class Settings(BaseSettings):
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
 
+    # ── Storage & Automation ────────────────────────────────────────────────
+    storage_dir: str = "storage"
+    incoming_dir: str = "storage/incoming"
+    organized_dir: str = "storage/organized"
+    duplicates_dir: str = "storage/duplicates"
+    original_dir: str = "storage/original"
+    temp_dir: str = "storage/temp"
+    max_upload_size_bytes: int = 25 * 1024 * 1024  # 25 MB
+
+    # ── OCR & AI ────────────────────────────────────────────────────────────
+    tesseract_cmd: str = "/opt/homebrew/bin/tesseract"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "hf.co/SulphurAI/Sulphur-2-base:latest"
+    ollama_timeout_seconds: float = 30.0
+
     # ── API ─────────────────────────────────────────────────────────────────
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000

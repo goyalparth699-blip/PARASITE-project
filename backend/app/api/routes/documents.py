@@ -1,32 +1,121 @@
 """
 PARASITE Backend — Document API Routes
 ========================================
-RESTful endpoints for document record management.
+RESTful endpoints for document record management, file ingestion,
+duplicate detection, log history, and storage management.
 
 Routes:
-  POST   /api/documents              — create a record
-  GET    /api/documents              — list records (with filtering)
-  GET    /api/documents/{id}         — retrieve one record
+  POST   /api/documents/upload       — upload file and trigger deterministic pipeline
+  POST   /api/documents              — create a manual metadata record
+  GET    /api/documents              — list records (with filtering and pagination)
+  GET    /api/documents/{id}         — retrieve one record with full metadata and logs
   PATCH  /api/documents/{id}         — partial update
-
-All responses use Pydantic schemas; ORM models never leak to the client.
+  GET    /api/documents/{id}/logs    — retrieve processing log audit trail
+  GET    /api/documents/{id}/download — stream stored document binary
+  GET    /api/watcher/status         — incoming folder watcher status
+  POST   /api/watcher/start          — start folder watcher
+  POST   /api/watcher/stop           — stop folder watcher
 """
 
+import os
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.session import get_db
 from app.schemas.document import (
     DocumentCreate,
     DocumentListResponse,
     DocumentResponse,
     DocumentUpdate,
+    DocumentUploadResponse,
 )
-from app.services import document_service
+from app.schemas.processing_log import ProcessingLogResponse
+from app.services import (
+    document_service,
+    log_service,
+    pipeline_service,
+    storage_service,
+    watcher_service,
+)
 
 router = APIRouter()
+
+VALID_STATUSES = {
+    "pending",
+    "processing",
+    "processed",
+    "failed",
+    "duplicate",
+    "review_required",
+}
+
+
+@router.post(
+    "/documents/upload",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload and process a document file",
+    description=(
+        "Uploads a binary document (PDF, PNG, JPG, TXT, DOCX), validates file security, "
+        "calculates SHA-256 hash, performs content duplicate detection, renames deterministically, "
+        "and organizes it into storage."
+    ),
+)
+async def upload_document(
+    file: UploadFile = File(..., description="Document file to ingest"),
+    db: Session = Depends(get_db),
+) -> DocumentUploadResponse:
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file must have a filename.",
+        )
+
+    file_bytes = await file.read()
+    if len(file_bytes) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty (0 bytes).",
+        )
+
+    if len(file_bytes) > settings.max_upload_size_bytes:
+        max_mb = settings.max_upload_size_bytes // (1024 * 1024)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File exceeds maximum allowed size of {max_mb} MB.",
+        )
+
+    doc, is_duplicate, duplicate_of_id = pipeline_service.process_uploaded_bytes(
+        db=db,
+        file_bytes=file_bytes,
+        original_filename=file.filename,
+    )
+
+    msg = (
+        f"Duplicate detected: Identical to existing document '{duplicate_of_id}'"
+        if is_duplicate
+        else "Document successfully validated and organized."
+    )
+
+    return DocumentUploadResponse(
+        document=DocumentResponse.model_validate(doc),
+        is_duplicate=is_duplicate,
+        duplicate_of_id=duplicate_of_id,
+        message=msg,
+    )
 
 
 @router.post(
@@ -34,10 +123,7 @@ router = APIRouter()
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a document record",
-    description=(
-        "Creates a new document record with status='pending'. "
-        "In Phase 1, this represents a document that will be processed in a future phase."
-    ),
+    description="Creates a new document record with status='pending'.",
 )
 def create_document(
     payload: DocumentCreate,
@@ -56,22 +142,20 @@ def create_document(
 def list_documents(
     status: str | None = Query(
         default=None,
-        description="Filter by status: pending | processing | processed | failed",
+        description="Filter by status: pending | processing | processed | failed | duplicate | review_required",
     ),
     search: str | None = Query(
         default=None,
-        description="Case-insensitive substring search against the original filename.",
+        description="Case-insensitive substring search against original filename or category.",
     ),
     skip: int = Query(default=0, ge=0, description="Number of records to skip."),
     limit: int = Query(default=100, ge=1, le=500, description="Maximum records to return."),
     db: Session = Depends(get_db),
 ) -> DocumentListResponse:
-    # Validate the status query parameter if provided
-    valid_statuses = {"pending", "processing", "processed", "failed"}
-    if status and status not in valid_statuses:
+    if status and status not in VALID_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid status '{status}'. Must be one of: {sorted(valid_statuses)}",
+            detail=f"Invalid status '{status}'. Must be one of: {sorted(VALID_STATUSES)}",
         )
 
     total, docs = document_service.list_documents(
@@ -91,7 +175,7 @@ def list_documents(
     "/documents/{document_id}",
     response_model=DocumentResponse,
     summary="Get a single document",
-    description="Returns the document record for the given UUID. Returns 404 if not found.",
+    description="Returns the document record for the given UUID including logs. Returns 404 if not found.",
 )
 def get_document(
     document_id: uuid.UUID,
@@ -105,11 +189,7 @@ def get_document(
     "/documents/{document_id}",
     response_model=DocumentResponse,
     summary="Update a document record",
-    description=(
-        "Partially updates a document record. "
-        "Only the fields included in the request body are modified. "
-        "Returns 404 if the document does not exist."
-    ),
+    description="Partially updates a document record. Returns 404 if not found.",
 )
 def update_document(
     document_id: uuid.UUID,
@@ -118,3 +198,119 @@ def update_document(
 ) -> DocumentResponse:
     doc = document_service.update_document(db, document_id, payload)
     return DocumentResponse.model_validate(doc)
+
+
+@router.get(
+    "/documents/{document_id}/logs",
+    response_model=list[ProcessingLogResponse],
+    summary="Get document processing logs",
+    description="Returns chronological audit log entries for a document.",
+)
+def get_document_logs(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> list[ProcessingLogResponse]:
+    # Ensure document exists first
+    document_service.get_document(db, document_id)
+    logs = log_service.get_document_logs(db, document_id)
+    return [ProcessingLogResponse.model_validate(l) for l in logs]
+
+
+@router.get(
+    "/logs",
+    response_model=list[ProcessingLogResponse],
+    summary="Get recent activity logs across all documents",
+    description="Returns the latest processing logs for the global activity log view.",
+)
+def get_recent_logs(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[ProcessingLogResponse]:
+    logs = log_service.get_recent_logs(db, limit=limit)
+    return [ProcessingLogResponse.model_validate(l) for l in logs]
+
+
+@router.get(
+    "/documents/{document_id}/download",
+    summary="Download stored document file",
+    description="Streams the stored document file directly to the client with appropriate headers.",
+)
+def download_document(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    doc = document_service.get_document(db, document_id)
+    if not doc.file_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This document record has no physical file stored on disk.",
+        )
+
+    root = storage_service.get_storage_root()
+    # Resolve file path safely
+    target_path = (root.parent / doc.file_path).resolve()
+
+    if not target_path.exists() or not target_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file could not be found on the server filesystem.",
+        )
+
+    # Prevent path traversal
+    try:
+        target_path.relative_to(root.parent)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access to path outside storage root is prohibited.",
+        )
+
+    return FileResponse(
+        path=str(target_path),
+        filename=doc.original_filename,
+        media_type=doc.mime_type or "application/octet-stream",
+    )
+
+
+# ── Watcher Endpoints ───────────────────────────────────────────────────────
+
+
+@router.get(
+    "/watcher/status",
+    summary="Get incoming folder watcher status",
+    description="Returns whether the background folder watcher is active and its target directory.",
+)
+def get_watcher_status() -> dict[str, object]:
+    root = storage_service.get_storage_root()
+    return {
+        "running": watcher_service.is_watcher_running(),
+        "incoming_path": str(root / "incoming"),
+    }
+
+
+@router.post(
+    "/watcher/start",
+    summary="Start incoming folder watcher",
+    description="Starts monitoring the storage/incoming folder for automated document intake.",
+)
+def start_watcher() -> dict[str, object]:
+    active = watcher_service.start_watcher()
+    root = storage_service.get_storage_root()
+    return {
+        "status": "started" if active else "already_running",
+        "running": True,
+        "incoming_path": str(root / "incoming"),
+    }
+
+
+@router.post(
+    "/watcher/stop",
+    summary="Stop incoming folder watcher",
+    description="Stops the background folder watcher observer.",
+)
+def stop_watcher() -> dict[str, object]:
+    watcher_service.stop_watcher()
+    return {
+        "status": "stopped",
+        "running": False,
+    }
