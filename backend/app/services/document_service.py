@@ -66,41 +66,110 @@ def list_documents(
     db: Session,
     *,
     status_filter: str | None = None,
+    document_type_filter: str | None = None,
+    file_type_filter: str | None = None,
+    is_duplicate_filter: bool | None = None,
+    review_required_filter: bool | None = None,
+    date_range: str | None = None,
     search: str | None = None,
+    sort_by: str = "created_at",
+    sort_order: str = "desc",
     skip: int = 0,
     limit: int = 100,
 ) -> tuple[int, list[Document]]:
-    """Return a filtered, paginated list of documents with a total count.
-
-    Args:
-        db: Active database session.
-        status_filter: When provided, only return documents with this status.
-        search: Case-insensitive substring match against original_filename.
-        skip: Number of records to skip (for pagination).
-        limit: Maximum number of records to return.
-
-    Returns:
-        Tuple of (total_matching_count, page_of_documents).
-    """
+    """Return a filtered, sorted, paginated list of documents with a total count."""
     base_query = select(Document)
 
+    # 1. Status Filter
     if status_filter:
         base_query = base_query.where(Document.status == status_filter)
 
+    # 2. Document Type Filter
+    if document_type_filter:
+        base_query = base_query.where(Document.document_type == document_type_filter)
+
+    # 3. File Type Filter (based on mime_type or filename extension)
+    if file_type_filter:
+        ft = file_type_filter.lower().strip()
+        if ft in ("pdf", "application/pdf"):
+            base_query = base_query.where(
+                (Document.mime_type.ilike("%pdf%")) | (Document.original_filename.ilike("%.pdf"))
+            )
+        elif ft in ("docx", "doc", "word"):
+            base_query = base_query.where(
+                (Document.mime_type.ilike("%word%")) | (Document.original_filename.ilike("%.docx")) | (Document.original_filename.ilike("%.doc"))
+            )
+        elif ft in ("image", "png", "jpg", "jpeg", "tiff"):
+            base_query = base_query.where(
+                (Document.mime_type.ilike("%image%")) | (Document.original_filename.ilike("%.png")) | (Document.original_filename.ilike("%.jpg")) | (Document.original_filename.ilike("%.jpeg")) | (Document.original_filename.ilike("%.tiff"))
+            )
+        elif ft in ("txt", "text"):
+            base_query = base_query.where(
+                (Document.mime_type.ilike("%text%")) | (Document.original_filename.ilike("%.txt"))
+            )
+
+    # 4. Duplicate boolean filter
+    if is_duplicate_filter is not None:
+        if is_duplicate_filter:
+            base_query = base_query.where(Document.status == "duplicate")
+        else:
+            base_query = base_query.where(Document.status != "duplicate")
+
+    # 5. Review required boolean filter
+    if review_required_filter is not None:
+        if review_required_filter:
+            base_query = base_query.where(Document.status == "review_required")
+        else:
+            base_query = base_query.where(Document.status != "review_required")
+
+    # 6. Date Range filter
+    if date_range and date_range != "all":
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        if date_range == "today":
+            start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            base_query = base_query.where(Document.created_at >= start_date)
+        elif date_range == "7d":
+            base_query = base_query.where(Document.created_at >= now - timedelta(days=7))
+        elif date_range == "30d":
+            base_query = base_query.where(Document.created_at >= now - timedelta(days=30))
+
+    # 7. Search filter
     if search:
+        s = f"%{search.strip()}%"
         base_query = base_query.where(
-            Document.original_filename.ilike(f"%{search}%")
+            (Document.original_filename.ilike(s))
+            | (Document.stored_filename.ilike(s))
+            | (Document.document_type.ilike(s))
+            | (Document.extracted_text.ilike(s))
         )
 
     # Count total matching rows (before pagination)
     count_query = select(func.count()).select_from(base_query.subquery())
     total: int = db.execute(count_query).scalar_one()
 
+    # 8. Dynamic Sorting
+    sort_column = Document.created_at
+    if sort_by == "original_filename":
+        sort_column = Document.original_filename
+    elif sort_by == "document_type":
+        sort_column = Document.document_type
+    elif sort_by == "file_size_bytes":
+        sort_column = Document.file_size_bytes
+    elif sort_by == "status":
+        sort_column = Document.status
+    elif sort_by == "updated_at":
+        sort_column = Document.updated_at
+    elif sort_by == "confidence_score":
+        sort_column = Document.confidence_score
+
+    order_clause = sort_column.asc() if sort_order.lower() == "asc" else sort_column.desc()
+
     # Apply ordering and pagination
     page_query = (
         base_query
         .options(selectinload(Document.logs))
-        .order_by(Document.created_at.desc())
+        .order_by(order_clause)
         .offset(skip)
         .limit(limit)
     )

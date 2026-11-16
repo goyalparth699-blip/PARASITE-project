@@ -172,8 +172,13 @@ def process_uploaded_bytes(
     )
 
     # 9. Deterministic Naming & Organization
+    extracted_id = (
+        validation_res.cleaned_fields.get("invoice_number")
+        or validation_res.cleaned_fields.get("document_id_number")
+        or None
+    )
     det_name = storage_service.generate_deterministic_filename(
-        original_filename, resolved_category, sha256_hash
+        original_filename, resolved_category, sha256_hash, identifier=extracted_id
     )
     organized_rel_path = storage_service.organize_file(
         orig_abs_path,

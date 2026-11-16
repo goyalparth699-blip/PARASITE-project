@@ -137,16 +137,44 @@ def create_document(
     "/documents",
     response_model=DocumentListResponse,
     summary="List document records",
-    description="Returns all document records with optional status filter and filename search.",
+    description="Returns all document records with filtering, search, and dynamic sorting.",
 )
 def list_documents(
     status: str | None = Query(
         default=None,
         description="Filter by status: pending | processing | processed | failed | duplicate | review_required",
     ),
+    document_type: str | None = Query(
+        default=None,
+        description="Filter by category: Invoices | Certificates | Reports | Applications | Identity | Other",
+    ),
+    file_type: str | None = Query(
+        default=None,
+        description="Filter by file type: pdf | docx | image | text",
+    ),
+    is_duplicate: bool | None = Query(
+        default=None,
+        description="Filter by duplicate status.",
+    ),
+    review_required: bool | None = Query(
+        default=None,
+        description="Filter by review required status.",
+    ),
+    date_range: str | None = Query(
+        default=None,
+        description="Filter by date range: today | 7d | 30d | all",
+    ),
     search: str | None = Query(
         default=None,
-        description="Case-insensitive substring search against original filename or category.",
+        description="Case-insensitive substring search against filename, category, or extracted text.",
+    ),
+    sort_by: str = Query(
+        default="created_at",
+        description="Sort by: created_at | original_filename | document_type | file_size_bytes | status | updated_at | confidence_score",
+    ),
+    sort_order: str = Query(
+        default="desc",
+        description="Sort direction: asc | desc",
     ),
     skip: int = Query(default=0, ge=0, description="Number of records to skip."),
     limit: int = Query(default=100, ge=1, le=500, description="Maximum records to return."),
@@ -161,7 +189,14 @@ def list_documents(
     total, docs = document_service.list_documents(
         db,
         status_filter=status,
+        document_type_filter=document_type,
+        file_type_filter=file_type,
+        is_duplicate_filter=is_duplicate,
+        review_required_filter=review_required,
+        date_range=date_range,
         search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
         skip=skip,
         limit=limit,
     )

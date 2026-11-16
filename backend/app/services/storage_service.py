@@ -15,7 +15,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 from app.core.config import settings
 
@@ -171,18 +171,31 @@ def generate_deterministic_filename(
     original_filename: str,
     category: str,
     sha256_hash: str,
+    identifier: Optional[str] = None,
 ) -> str:
     """Generate a clean, collision-resistant deterministic filename.
 
-    Format: {Category}_{YYYYMMDD}_{hash_prefix}_{sanitized_original}
+    Format: {Category}_{YYYYMMDD}_{identifier_or_hash}_{clean_stem}.ext
     """
+    ext = Path(original_filename).suffix.lower()
     clean_orig = sanitize_filename(original_filename)
     date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
-    hash_prefix = sha256_hash[:8]
     cat_prefix = category.capitalize() if category else "Other"
 
-    # Avoid repeating the category if original filename already begins with it
-    return f"{cat_prefix}_{date_str}_{hash_prefix}_{clean_orig}"
+    # If a structured identifier is provided (e.g. invoice/cert number), use it
+    if identifier and str(identifier).strip() and str(identifier).upper() != "UNKNOWN":
+        clean_id = re.sub(r"[^A-Za-z0-9]", "", str(identifier))[:16]
+        if clean_id:
+            return f"{cat_prefix}_{date_str}_{clean_id}{ext}"
+
+    stem = Path(clean_orig).stem
+    # Remove redundant category prefix from stem if present
+    if stem.lower().startswith(cat_prefix.lower()):
+        stem = stem[len(cat_prefix):].lstrip("_- ")
+
+    if stem and len(stem) <= 24:
+        return f"{cat_prefix}_{date_str}_{sha256_hash[:8]}_{stem}{ext}"
+    return f"{cat_prefix}_{date_str}_{sha256_hash[:8]}{ext}"
 
 
 def save_original_file(
