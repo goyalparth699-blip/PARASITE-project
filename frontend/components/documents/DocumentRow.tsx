@@ -1,15 +1,28 @@
 /**
- * PARASITE — Document Table Row
- * ================================
- * A single row in the documents library table.
- * Renders clean human-readable filename, type, format badge, size, status,
- * AI confidence, creation date, and quick action links.
+ * PARASITE — Scannable Document Table Row
+ * =========================================
+ * Human-first, scannable table row for the documents library:
+ * - Document icon & clean filename
+ * - Short factual description / summary snippet
+ * - Document type badge
+ * - Status badge (in human terms)
+ * - Key extracted values highlight (e.g. ₹45,000, INV1024)
+ * - Ingestion date
+ * - Clicking anywhere navigates directly to the Document Viewer
  */
 
+"use client";
+
+import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Download, ExternalLink, FileText, Sparkles } from "lucide-react";
+import { Download, ExternalLink, FileText, Sparkles, Tag } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDate, formatFileSize, truncateFilename } from "@/lib/utils";
+import {
+  getHumanDocumentType,
+  getDocumentSummary,
+  getHumanStatus,
+} from "@/lib/document-presenter";
 import { getDownloadUrl } from "@/lib/api";
 import type { Document } from "@/types";
 
@@ -30,110 +43,114 @@ function getFileFormat(doc: Document): string {
 }
 
 export function DocumentRow({ document: doc }: DocumentRowProps) {
-  // Use clean stored filename if available, otherwise original filename
+  const router = useRouter();
+
   const displayName = doc.stored_filename || doc.original_filename;
   const format = getFileFormat(doc);
-  const confidence =
-    doc.confidence_score != null ? Math.round(doc.confidence_score * 100) : null;
+  const typeInfo = getHumanDocumentType(doc.document_type);
+  const summary = getDocumentSummary(doc);
+  const statusInfo = getHumanStatus(doc.status, doc.error_detail);
+
+  // Extract primary key field highlight (e.g. amount or reference ID)
+  const fields = doc.extracted_metadata?.fields as Record<string, unknown> | undefined;
+  const highlightValue =
+    (fields?.total_amount && fields?.total_amount !== "0.00" && fields?.total_amount !== "UNKNOWN"
+      ? `${fields.currency && fields.currency !== "UNKNOWN" ? fields.currency : ""}${fields.total_amount}`
+      : null) ||
+    (fields?.invoice_number && fields?.invoice_number !== "UNKNOWN"
+      ? `#${fields.invoice_number}`
+      : null) ||
+    (fields?.recipient_name && fields?.recipient_name !== "UNKNOWN"
+      ? String(fields.recipient_name)
+      : null);
+
+  const handleRowClick = (e: React.MouseEvent) => {
+    // Avoid double navigation if user clicked a button or anchor
+    if ((e.target as HTMLElement).closest("a, button")) return;
+    router.push(`/documents/${doc.id}`);
+  };
 
   return (
-    <tr className="group border-b border-white/[0.06] transition-colors hover:bg-white/[0.03]">
-      {/* Filename & Identity */}
-      <td className="py-3 pl-4 pr-3 sm:pl-6 max-w-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/[0.05] border border-white/[0.08] text-white/50 group-hover:text-indigo-400 group-hover:border-indigo-500/30 transition-colors">
+    <tr
+      onClick={handleRowClick}
+      className="group cursor-pointer border-b border-white/[0.06] transition-colors hover:bg-white/[0.03]"
+    >
+      {/* ── Document Name & Short Description ───────────────────────── */}
+      <td className="py-3.5 pl-4 pr-3 sm:pl-6 max-w-sm">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/[0.05] border border-white/[0.08] text-white/50 group-hover:text-indigo-400 group-hover:border-indigo-500/30 transition-colors">
             <FileText className="h-4 w-4" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <Link
               href={`/documents/${doc.id}`}
-              className="block truncate text-sm font-medium text-white/90 group-hover:text-indigo-300 transition-colors"
+              className="block truncate text-sm font-semibold text-white/90 group-hover:text-indigo-300 transition-colors"
               title={displayName}
             >
-              {truncateFilename(displayName, 38)}
+              {truncateFilename(displayName, 36)}
             </Link>
-            <div className="flex items-center gap-2 text-xs text-white/30 font-mono mt-0.5">
-              <span>{doc.id.slice(0, 8)}</span>
-              {doc.stored_filename && doc.original_filename !== doc.stored_filename && (
-                <span className="truncate max-w-[150px] text-white/20" title={`Original: ${doc.original_filename}`}>
-                  · {doc.original_filename}
-                </span>
-              )}
-            </div>
+            <p className="mt-0.5 text-xs text-white/40 line-clamp-1 leading-snug">
+              {summary}
+            </p>
           </div>
         </div>
       </td>
 
-      {/* Category / Type */}
-      <td className="px-3 py-3 text-sm">
-        {doc.document_type ? (
-          <span className="inline-flex items-center rounded-md bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/20">
-            {doc.document_type}
+      {/* ── Document Type Badge ─────────────────────────────────────── */}
+      <td className="px-3 py-3.5 text-xs whitespace-nowrap">
+        <span className={`inline-flex items-center rounded-md px-2 py-0.5 font-medium ${typeInfo.badgeColor}`}>
+          {typeInfo.simpleName}
+        </span>
+      </td>
+
+      {/* ── Key Highlight (e.g. Amount or Reference) ───────────────── */}
+      <td className="px-3 py-3.5 text-xs whitespace-nowrap">
+        {highlightValue ? (
+          <span className="font-semibold text-white/80 font-mono">
+            {highlightValue}
           </span>
         ) : (
           <span className="text-white/20">—</span>
         )}
       </td>
 
-      {/* File Format */}
-      <td className="px-3 py-3 text-sm">
-        <span className="inline-flex items-center rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-white/50">
-          {format}
+      {/* ── Status Badge ────────────────────────────────────────────── */}
+      <td className="px-3 py-3.5 whitespace-nowrap">
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${statusInfo.colorClass}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dotClass}`} />
+          {statusInfo.badgeLabel}
         </span>
       </td>
 
-      {/* Size */}
-      <td className="px-3 py-3 text-xs text-white/40 tabular-nums">
+      {/* ── Format & Size ───────────────────────────────────────────── */}
+      <td className="px-3 py-3.5 text-xs text-white/40 whitespace-nowrap tabular-nums">
+        <span className="mr-1.5 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-mono text-white/60">
+          {format}
+        </span>
         {formatFileSize(doc.file_size_bytes)}
       </td>
 
-      {/* Status */}
-      <td className="px-3 py-3">
-        <StatusBadge status={doc.status} />
-      </td>
-
-      {/* AI Confidence */}
-      <td className="px-3 py-3 text-xs tabular-nums">
-        {confidence != null ? (
-          <div className="flex items-center gap-1.5" title={`Model Confidence: ${confidence}%`}>
-            <Sparkles className="h-3 w-3 text-cyan-400" />
-            <span
-              className={
-                confidence >= 80
-                  ? "text-emerald-400 font-medium"
-                  : confidence >= 60
-                  ? "text-amber-400 font-medium"
-                  : "text-red-400 font-medium"
-              }
-            >
-              {confidence}%
-            </span>
-          </div>
-        ) : (
-          <span className="text-white/20">—</span>
-        )}
-      </td>
-
-      {/* Created */}
-      <td className="px-3 py-3 text-xs text-white/30 tabular-nums">
+      {/* ── Date Ingested ───────────────────────────────────────────── */}
+      <td className="px-3 py-3.5 text-xs text-white/40 whitespace-nowrap tabular-nums">
         {formatDate(doc.created_at)}
       </td>
 
-      {/* Actions */}
-      <td className="px-3 py-3 pr-4 text-right text-xs sm:pr-6">
-        <div className="flex items-center justify-end gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+      {/* ── Quick Actions ───────────────────────────────────────────── */}
+      <td className="px-3 py-3.5 pr-4 text-right text-xs sm:pr-6 whitespace-nowrap">
+        <div className="flex items-center justify-end gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
           <Link
             href={`/documents/${doc.id}`}
             className="rounded p-1.5 text-white/50 hover:bg-white/[0.08] hover:text-white transition-colors"
-            title="Inspect Details"
+            title="Open Document Viewer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
           <a
             href={getDownloadUrl(doc.id)}
             download
+            onClick={(e) => e.stopPropagation()}
             className="rounded p-1.5 text-white/50 hover:bg-white/[0.08] hover:text-white transition-colors"
-            title="Download Stored File"
+            title="Download file"
           >
             <Download className="h-3.5 w-3.5" />
           </a>

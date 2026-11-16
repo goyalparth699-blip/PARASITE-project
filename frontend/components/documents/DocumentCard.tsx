@@ -1,13 +1,26 @@
 /**
- * PARASITE — Document Card Component
+ * PARASITE — Scannable Document Card
  * ====================================
- * A modular card view for individual documents in grid mode.
+ * Visual card layout for the documents library:
+ * - Format & Type badges
+ * - Clean document title
+ * - Concise factual summary snippet
+ * - Key highlights (amount, date, vendor)
+ * - Human status badge
+ * - Entire card clickable to open Document Viewer
  */
 
+"use client";
+
+import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Download, ExternalLink, FileText, Sparkles } from "lucide-react";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Download, ExternalLink, FileText } from "lucide-react";
 import { formatDate, formatFileSize, truncateFilename } from "@/lib/utils";
+import {
+  getHumanDocumentType,
+  getDocumentSummary,
+  getHumanStatus,
+} from "@/lib/document-presenter";
 import { getDownloadUrl } from "@/lib/api";
 import type { Document } from "@/types";
 
@@ -28,54 +41,74 @@ function getFileFormat(doc: Document): string {
 }
 
 export function DocumentCard({ document: doc }: DocumentCardProps) {
+  const router = useRouter();
+
   const displayName = doc.stored_filename || doc.original_filename;
   const format = getFileFormat(doc);
-  const confidence =
-    doc.confidence_score != null ? Math.round(doc.confidence_score * 100) : null;
+  const typeInfo = getHumanDocumentType(doc.document_type);
+  const summary = getDocumentSummary(doc);
+  const statusInfo = getHumanStatus(doc.status, doc.error_detail);
+
+  const fields = doc.extracted_metadata?.fields as Record<string, unknown> | undefined;
+  const highlightValue =
+    (fields?.total_amount && fields?.total_amount !== "0.00" && fields?.total_amount !== "UNKNOWN"
+      ? `${fields.currency && fields.currency !== "UNKNOWN" ? fields.currency : ""}${fields.total_amount}`
+      : null) ||
+    (fields?.invoice_number && fields?.invoice_number !== "UNKNOWN"
+      ? `#${fields.invoice_number}`
+      : null);
+
+  const handleCardClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("a, button")) return;
+    router.push(`/documents/${doc.id}`);
+  };
 
   return (
-    <div className="group rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.04] flex flex-col justify-between">
+    <div
+      onClick={handleCardClick}
+      className="group cursor-pointer rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 transition-all hover:border-white/[0.15] hover:bg-white/[0.04] flex flex-col justify-between"
+    >
       <div>
-        {/* Top bar in card */}
+        {/* Top bar */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-white/60">
+          <div className="flex items-center gap-1.5">
+            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-mono font-medium text-white/60">
               {format}
             </span>
-            {doc.document_type && (
-              <span className="inline-flex items-center rounded-md bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-inset ring-indigo-500/20">
-                {doc.document_type}
-              </span>
-            )}
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${typeInfo.badgeColor}`}>
+              {typeInfo.simpleName}
+            </span>
           </div>
-          <StatusBadge status={doc.status} />
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusInfo.colorClass}`}>
+            {statusInfo.badgeLabel}
+          </span>
         </div>
 
-        {/* Title & Preview */}
+        {/* Title & Summary */}
         <div className="mt-3">
-          <Link
-            href={`/documents/${doc.id}`}
-            className="block text-sm font-medium text-white/90 group-hover:text-indigo-300 transition-colors line-clamp-1"
+          <h4
+            className="text-sm font-semibold text-white/90 group-hover:text-indigo-300 transition-colors line-clamp-1"
             title={displayName}
           >
             {truncateFilename(displayName, 32)}
-          </Link>
-          <p className="mt-1 text-xs text-white/30 font-mono">
-            ID: {doc.id.slice(0, 8)}…
+          </h4>
+          <p className="mt-1 text-xs text-white/40 line-clamp-2 leading-relaxed">
+            {summary}
           </p>
         </div>
+
+        {/* Key Highlight if present */}
+        {highlightValue && (
+          <div className="mt-2.5 inline-block rounded bg-indigo-500/10 px-2 py-1 text-xs font-mono font-semibold text-indigo-300">
+            {highlightValue}
+          </div>
+        )}
       </div>
 
-      {/* Footer details */}
+      {/* Footer Details & Actions */}
       <div className="mt-4 border-t border-white/[0.06] pt-3">
-        <div className="flex items-center justify-between text-xs text-white/40">
+        <div className="flex items-center justify-between text-[11px] text-white/40">
           <span>{formatFileSize(doc.file_size_bytes)}</span>
-          {confidence != null && (
-            <div className="flex items-center gap-1 text-cyan-400">
-              <Sparkles className="h-3 w-3" />
-              <span className="font-medium">{confidence}%</span>
-            </div>
-          )}
           <span>{formatDate(doc.created_at)}</span>
         </div>
 
@@ -85,11 +118,12 @@ export function DocumentCard({ document: doc }: DocumentCardProps) {
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] py-1.5 text-xs font-medium text-white/80 hover:bg-white/[0.08] hover:text-white transition-colors"
           >
             <ExternalLink className="h-3 w-3" />
-            Inspect
+            Open Viewer
           </Link>
           <a
             href={getDownloadUrl(doc.id)}
             download
+            onClick={(e) => e.stopPropagation()}
             className="inline-flex items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] p-1.5 text-xs text-white/60 hover:bg-white/[0.08] hover:text-white transition-colors"
             title="Download file"
           >

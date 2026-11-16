@@ -173,8 +173,8 @@ export default function DocumentsPage() {
   return (
     <div className="flex flex-col">
       <TopBar
-        title="Documents Library"
-        subtitle={`Repository archive · Showing ${documents.length} of ${total} documents`}
+        title="Documents"
+        subtitle={`All your processed documents in one place · Showing ${documents.length} of ${total} documents`}
       />
 
       <div className="flex-1 p-6 space-y-4">
@@ -511,25 +511,19 @@ export default function DocumentsPage() {
                           scope="col"
                           className="py-3 pl-4 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-white/40 sm:pl-6"
                         >
-                          Clean Document Name
+                          Document
                         </th>
                         <th
                           scope="col"
                           className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white/40"
                         >
-                          Category
+                          Type
                         </th>
                         <th
                           scope="col"
                           className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white/40"
                         >
-                          Format
-                        </th>
-                        <th
-                          scope="col"
-                          className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white/40"
-                        >
-                          Size
+                          Key Info
                         </th>
                         <th
                           scope="col"
@@ -541,7 +535,7 @@ export default function DocumentsPage() {
                           scope="col"
                           className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-white/40"
                         >
-                          Confidence
+                          Format & Size
                         </th>
                         <th
                           scope="col"
