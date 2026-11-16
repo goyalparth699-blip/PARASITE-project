@@ -2,102 +2,159 @@
 
 **Process Automation & Recognition System for Intelligent Task Execution**
 
-An intelligent document automation platform that provides a centralized, searchable document repository with a web dashboard, FastAPI backend, and PostgreSQL persistence.
+An enterprise-grade, intelligent document automation and processing platform featuring a Next.js web dashboard, FastAPI backend, PostgreSQL 16 persistence, deterministic file ingestion and deduplication (Phase II), and local AI-driven extraction and OCR (Phase III).
 
 ---
 
-## Architecture
+## Architectural Philosophy
+
+PARASITE follows a strict design ratio:
+- **80% Deterministic Automation**: File validation, SHA-256 deduplication, deterministic timestamped renaming, folder organization, audit logging, and background filesystem event monitoring.
+- **20% Artificial Intelligence**: Local LLM document understanding, classification into structured schemas, and OCR text extraction from scanned documents.
 
 ```
-Browser (Next.js Dashboard)
-        │  HTTP/JSON
-        ▼
-FastAPI Backend  (:8000)
-        │  SQLAlchemy
-        ▼
-PostgreSQL Database
+Incoming Documents (Web Upload / Incoming Watcher)
+         │
+         ▼
+[ Stage 1: Validation ] ──► Reject executables, path traversal, >25MB
+         │
+         ▼
+[ Stage 2: Hashing ] ────► SHA-256 Checksum computed
+         │
+         ▼
+[ Stage 3: Deduplication ] ──(Duplicate)──► Stored in storage/duplicates/
+         │ (Unique)
+         ▼
+[ Stage 4: Text Extraction & OCR ] ──► pypdf / docx / Tesseract OCR
+         │
+         ▼
+[ Stage 5: Normalization ] ──────────► Unicode NFKC, control-char strip
+         │
+         ▼
+[ Stage 6: Local AI Intelligence ] ──► Ollama (Qwen 3.5 / Sulphur-2-base)
+         │
+         ▼
+[ Stage 7: Schema Validation & Scoring ] ──► Confidence score & schema checks
+         │
+         ▼
+[ Stage 8: Organization & Audit ] ──► Stored in storage/organized/<Category>/
+                                  ──► Written to PostgreSQL + Processing Logs
 ```
 
-| Layer | Technology |
-|---|---|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui |
-| Backend | Python 3.14, FastAPI, Pydantic v2 |
-| ORM | SQLAlchemy 2.x |
-| Database | PostgreSQL 16 |
-| Migrations | Alembic |
+---
+
+## Technology Stack
+
+| Layer | Technology | Details |
+|---|---|---|
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS | Turbopack, Lucide Icons, Status Badges |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2 | Async endpoints, multipart upload, file streaming |
+| **Database** | PostgreSQL 16 + SQLAlchemy 2.x + Alembic | Indexed UUIDs, SHA-256 indexes, JSON metadata |
+| **OCR Engine** | Tesseract OCR 5.5.4 (`pytesseract`, Pillow) | Automated fallback for scanned documents/images |
+| **Local AI Engine** | Ollama (`hf.co/SulphurAI/Sulphur-2-base:latest`) | Qwen 3.5 9.2B, JSON-constrained prompting |
+| **Filesystem Watcher** | Watchdog | Real-time monitoring of `storage/incoming` |
+
+---
+
+## Directory Organization
+
+```
+storage/
+├── original/       # Exact byte-for-byte copies of ingested files
+├── incoming/       # Monitored drop-folder for automatic Watchdog ingestion
+├── duplicates/     # Files flagged as SHA-256 duplicates
+└── organized/      # Deterministically categorized and renamed files
+    ├── Invoices/
+    ├── Certificates/
+    ├── Reports/
+    ├── Applications/
+    ├── Identity/
+    └── Other/
+```
 
 ---
 
 ## Prerequisites
 
-| Tool | Version |
-|---|---|
-| Node.js | ≥ 20 |
-| npm | ≥ 10 |
-| Python | ≥ 3.11 |
-| PostgreSQL | 16 (local) |
+| Tool | Version | Purpose |
+|---|---|---|
+| **Node.js** | ≥ 20 | Next.js frontend |
+| **Python** | 3.12 | FastAPI backend services |
+| **PostgreSQL** | 16 | Relational persistence & audit trail |
+| **Tesseract OCR** | ≥ 5.0 | Optical character recognition |
+| **Ollama** | Latest | Local LLM server running Qwen 3.5 |
 
 ---
 
 ## Quick Start
 
-### 1 — Clone and enter the project
-
+### 1 — Clone and enter repository
 ```bash
 git clone https://github.com/goyalparth699-blip/PARASITE-project.git
 cd PARASITE-project
 ```
 
-### 2 — Configure environment variables
-
+### 2 — Configure environment
 ```bash
 cp .env.example .env
-# Edit .env and fill in your PostgreSQL credentials
+# Verify POSTGRES credentials and OLLAMA_BASE_URL (http://localhost:11434)
 ```
 
-### 3 — Set up PostgreSQL (macOS with Homebrew)
-
+### 3 — Start PostgreSQL & Ollama
 ```bash
-brew install postgresql@16
+# PostgreSQL
 brew services start postgresql@16
-# Create database and user
-psql postgres -c "CREATE USER parasite_user WITH PASSWORD 'your_secure_password';"
-psql postgres -c "CREATE DATABASE parasite_db OWNER parasite_user;"
+
+# Ollama (in a separate terminal)
+ollama run hf.co/SulphurAI/Sulphur-2-base:latest
 ```
 
-### 4 — Set up the backend
-
+### 4 — Start Backend
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-# Run database migrations
 alembic upgrade head
-# Start the backend server
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+API Documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
 
-API docs are available at: http://localhost:8000/docs
-
-### 5 — Set up the frontend (in a new terminal)
-
+### 5 — Start Frontend
 ```bash
 cd frontend
 npm install
-# Copy the frontend env file
-cp .env.local.example .env.local
-# Start the development server
 npm run dev
 ```
-
-Dashboard is available at: http://localhost:3000
+Web Dashboard: [http://localhost:3000](http://localhost:3000)
 
 ---
 
-## Running Tests
+## API Reference
 
-### Backend tests
+### Document Management & Processing
+| Method | Route | Description |
+|---|---|---|
+| `POST` | `/api/documents/upload` | Upload document file and execute full pipeline |
+| `GET` | `/api/documents` | List records with status/search filters and pagination |
+| `GET` | `/api/documents/{id}` | Retrieve single record with metadata and logs |
+| `PATCH` | `/api/documents/{id}` | Update document record fields |
+| `GET` | `/api/documents/{id}/logs` | Retrieve chronological audit trail for document |
+| `GET` | `/api/documents/{id}/download` | Stream and download original stored document |
+| `GET` | `/api/logs` | Global audit trail of recent processing logs |
+
+### Background Automations
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/watcher/status` | Get incoming folder watcher state |
+| `POST` | `/api/watcher/start` | Start incoming folder watcher |
+| `POST` | `/api/watcher/stop` | Stop incoming folder watcher |
+
+---
+
+## Testing & Verification
+
+The test suite includes 54 automated unit and integration tests covering all three phases:
 
 ```bash
 cd backend
@@ -105,71 +162,18 @@ source .venv/bin/activate
 pytest tests/ -v
 ```
 
-### Frontend type-check
-
-```bash
-cd frontend
-npm run type-check
-```
-
----
-
-## Project Structure
-
-```
-PARASITE/
-├── frontend/               # Next.js application
-│   ├── src/
-│   │   ├── app/            # App router pages
-│   │   ├── components/     # Reusable UI components
-│   │   ├── lib/            # API client and utilities
-│   │   └── types/          # TypeScript type definitions
-│   └── ...
-├── backend/                # FastAPI application
-│   ├── app/
-│   │   ├── api/routes/     # API endpoint handlers
-│   │   ├── core/           # Settings and configuration
-│   │   ├── db/             # Database session management
-│   │   ├── models/         # SQLAlchemy ORM models
-│   │   ├── schemas/        # Pydantic request/response schemas
-│   │   └── services/       # Business logic layer
-│   ├── tests/              # Pytest test suite
-│   └── alembic/            # Database migrations
-├── docs/                   # Architecture and requirements docs
-├── .env.example            # Environment variable template
-└── README.md
-```
+### Test Breakdown
+- `tests/test_documents.py`: 21 tests (Phase I CRUD, pagination, filtering, persistence)
+- `tests/test_phase2_intake.py`: 16 tests (Phase II file validation, SHA-256 deduplication, organization, watcher)
+- `tests/test_phase3_intelligence.py`: 15 tests (Phase III text extraction, Tesseract OCR, Ollama AI classification, schema validation)
+- `tests/test_postgres_live.py`: 2 tests (Live PostgreSQL 16 persistence, table constraints, and duplicate checks)
 
 ---
 
-## API Reference
+## Project Status
 
-| Method | Route | Description |
-|---|---|---|
-| GET | `/health` | Backend health check |
-| GET | `/api/documents` | List all document records |
-| GET | `/api/documents/{id}` | Get a single document by ID |
-| POST | `/api/documents` | Create a new document record |
-| PATCH | `/api/documents/{id}` | Update document metadata or status |
-
-Full interactive documentation: http://localhost:8000/docs
-
----
-
-## Development Phase
-
-**Current: Phase 1 — Product Foundation & Dashboard**
-
-Phase 1 delivers: dashboard UI, document library, FastAPI backend, PostgreSQL persistence, and end-to-end document record workflow.
-
-**Upcoming phases** (not yet implemented):
-- Phase 2: File ingestion and OCR
-- Phase 3: AI-based classification and extraction
-- Phase 4: Automation workflows and scheduling
-- Phase 5: Advanced analytics, reporting, and production hardening
-
----
-
-## License
-
-See [LICENSE](./LICENSE).
+- [x] **Phase 1 — Foundation & Web Dashboard**: Complete
+- [x] **Phase 2 — Core Document Intake & Deterministic Automation**: Complete
+- [x] **Phase 3 — Intelligent Processing & Local AI (OCR & LLM)**: Complete
+- [ ] **Phase 4 — Advanced Workflow Engine & Custom Automation Rules**: Planned
+- [ ] **Phase 5 — Production Hardening & Analytics**: Planned
