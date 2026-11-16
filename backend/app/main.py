@@ -5,12 +5,38 @@ FastAPI application factory with CORS, router registration,
 startup events, and global exception handling.
 """
 
+from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.api.routes import analytics, documents, health, settings as user_settings, watched_folders
+from app.db.session import SessionLocal
+from app.services.user_service import seed_default_demo_user
+from app.api.routes import (
+    analytics,
+    auth,
+    documents,
+    health,
+    settings as user_settings,
+    watched_folders,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application startup and shutdown hooks."""
+    try:
+        with SessionLocal() as db:
+            seed_default_demo_user(db)
+            logger.info("Checked/seeded default viva demonstration user.")
+    except Exception as exc:
+        logger.warning("Startup demo seed check warning: %s", exc)
+    yield
+
 
 # ── Application factory ────────────────────────────────────────────────────
 
@@ -23,6 +49,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # ── CORS ───────────────────────────────────────────────────────────────────
@@ -38,6 +65,7 @@ app.add_middleware(
 # ── Routers ────────────────────────────────────────────────────────────────
 
 app.include_router(health.router, tags=["Health"])
+app.include_router(auth.router, prefix="/api", tags=["Authentication"])
 app.include_router(documents.router, prefix="/api", tags=["Documents"])
 app.include_router(analytics.router, prefix="/api", tags=["Analytics"])
 app.include_router(watched_folders.router, prefix="/api", tags=["Watched Folders"])

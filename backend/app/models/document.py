@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, Enum, Float, JSON, String, Text, func
+from sqlalchemy import BigInteger, Enum, Float, ForeignKey, JSON, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -154,6 +154,15 @@ class Document(Base):
         server_default=func.now(),
         onupdate=lambda: datetime.now(timezone.utc),
         doc="UTC timestamp of last modification.",
+    )
+
+    # ── User ownership ──────────────────────────────────────────────────────
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        doc="Optional owning user UUID.",
     )
 
     # ── Relationships ───────────────────────────────────────────────────────

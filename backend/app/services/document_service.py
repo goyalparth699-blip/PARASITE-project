@@ -16,17 +16,23 @@ from app.models.document import Document
 from app.schemas.document import DocumentCreate, DocumentUpdate
 
 
-def create_document(db: Session, payload: DocumentCreate) -> Document:
+def create_document(
+    db: Session,
+    payload: DocumentCreate,
+    user_id: uuid.UUID | None = None,
+) -> Document:
     """Insert a new document record with status='pending'.
 
     Args:
         db: Active database session.
         payload: Validated creation data from the request body.
+        user_id: Optional ID of the authenticated user creating the document.
 
     Returns:
         The newly created Document ORM instance.
     """
     doc = Document(
+        user_id=user_id,
         original_filename=payload.original_filename,
         document_type=payload.document_type,
         file_size_bytes=payload.file_size_bytes,

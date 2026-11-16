@@ -63,6 +63,7 @@ def process_uploaded_bytes(
     file_bytes: bytes,
     original_filename: str,
     explicit_category: Optional[str] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> Tuple[Document, bool, Optional[uuid.UUID]]:
     """Execute the complete deterministic and intelligent pipeline for uploaded document bytes.
 
@@ -111,6 +112,7 @@ def process_uploaded_bytes(
         rel_dup_path = str(dup_path.relative_to(root.parent))
 
         doc = Document(
+            user_id=user_id,
             original_filename=original_filename,
             stored_filename=det_name,
             file_path=rel_dup_path,
@@ -201,6 +203,7 @@ def process_uploaded_bytes(
     final_status = DocumentStatus.PROCESSED if validation_res.status == "processed" else DocumentStatus.REVIEW_REQUIRED
 
     doc = Document(
+        user_id=user_id,
         original_filename=original_filename,
         stored_filename=det_name,
         file_path=organized_rel_path,

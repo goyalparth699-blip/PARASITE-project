@@ -121,6 +121,7 @@ class DocumentResponse(DocumentBase):
     extracted_text: str | None = Field(default=None, description="Extracted or OCR text content.")
     extracted_metadata: dict[str, Any] | None = Field(default=None, description="Structured metadata extracted by AI.")
     confidence_score: float | None = Field(default=None, description="Extraction confidence score.")
+    user_id: uuid.UUID | None = Field(default=None, description="Owning user UUID if authenticated.")
     created_at: datetime = Field(description="UTC timestamp of record creation.")
     updated_at: datetime = Field(description="UTC timestamp of last modification.")
     logs: list[ProcessingLogResponse] = Field(default_factory=list, description="Processing log history.")

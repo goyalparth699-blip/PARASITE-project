@@ -35,6 +35,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.models.user import User
+from app.api.auth_deps import get_optional_current_user
 from app.schemas.document import (
     DocumentCreate,
     DocumentListResponse,
@@ -77,6 +79,7 @@ VALID_STATUSES = {
 async def upload_document(
     file: UploadFile = File(..., description="Document file to ingest"),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DocumentUploadResponse:
     if not file.filename:
         raise HTTPException(
@@ -102,6 +105,7 @@ async def upload_document(
         db=db,
         file_bytes=file_bytes,
         original_filename=file.filename,
+        user_id=current_user.id if current_user else None,
     )
 
     msg = (
@@ -128,8 +132,11 @@ async def upload_document(
 def create_document(
     payload: DocumentCreate,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DocumentResponse:
-    doc = document_service.create_document(db, payload)
+    doc = document_service.create_document(
+        db, payload, user_id=current_user.id if current_user else None
+    )
     return DocumentResponse.model_validate(doc)
 
 

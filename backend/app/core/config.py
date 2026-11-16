@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
 
+    # ── Authentication & Security ───────────────────────────────────────────
+    jwt_secret_key: str = "parasite_secret_jwt_key_super_secure_college_project_viva_2026"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
+
     # Comma-separated list or JSON array of allowed CORS origins
     allowed_origins_raw: str = Field(
         default="http://localhost:3000",
