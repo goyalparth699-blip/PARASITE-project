@@ -2,7 +2,7 @@
  * PARASITE — Sidebar Navigation
  * ================================
  * Persistent sidebar with PARASITE branding and navigation links.
- * All Phase 1, Phase 2, and Phase 3 sections are fully interactive.
+ * All sections are fully interactive.
  */
 
 "use client";
@@ -12,7 +12,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   FileText,
-  Workflow,
+  FolderSync,
   Activity,
   Settings,
   Zap,
@@ -28,7 +28,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Documents", href: "/documents", icon: FileText },
-  { label: "Automations", href: "/automations", icon: Workflow },
+  { label: "Processing", href: "/processing", icon: FolderSync },
   { label: "Activity Logs", href: "/logs", icon: Activity },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
