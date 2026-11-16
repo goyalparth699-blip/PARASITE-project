@@ -1,8 +1,10 @@
 """
 PARASITE Backend — Document Pipeline Service
 =============================================
-Orchestrates the Phase II deterministic processing pipeline:
-INPUT → VALIDATE → HASH → DUPLICATE CHECK → METADATA → RENAME → ORGANIZE → LOG → COMPLETED
+Orchestrates both Phase II deterministic intake and Phase III intelligent processing:
+INPUT → VALIDATE → HASH → DUPLICATE CHECK → TEXT EXTRACTION → OCR (IF NEEDED)
+→ NORMALIZATION → AI CLASSIFICATION → STRUCTURED FIELD EXTRACTION
+→ SCHEMA VALIDATION & SCORING → DETERMINISTIC NAMING & ORGANIZATION → AUDIT LOGGING
 """
 
 import uuid
@@ -14,7 +16,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.document import Document, DocumentStatus
-from app.services import log_service, storage_service
+from app.services import (
+    ai_service,
+    extraction_service,
+    log_service,
+    normalization_service,
+    schema_validation_service,
+    storage_service,
+)
 
 
 def infer_deterministic_category(filename: str) -> str:
@@ -24,11 +33,27 @@ def infer_deterministic_category(filename: str) -> str:
         return "Invoices"
     elif any(k in lower for k in ["cert", "diploma", "degree", "award"]):
         return "Certificates"
-    elif any(k in lower for k in ["report", "analysis", "summary", "audit", "quarterly"]):
+    elif any(k in lower for k in ["report", "analysis", "summary", "audit", "quarterly", "graph"]):
         return "Reports"
     elif any(k in lower for k in ["application", "resume", "cv", "candidate", "form"]):
         return "Applications"
     elif any(k in lower for k in ["id", "passport", "license", "pan", "aadhar"]):
+        return "Identity"
+    return "Other"
+
+
+def normalize_category_name(category: str) -> str:
+    """Standardize category to pluralized category folder name."""
+    c = category.strip().capitalize()
+    if c in ("Invoice", "Invoices"):
+        return "Invoices"
+    elif c in ("Certificate", "Certificates"):
+        return "Certificates"
+    elif c in ("Report", "Reports"):
+        return "Reports"
+    elif c in ("Application", "Applications"):
+        return "Applications"
+    elif c in ("Identity", "Id"):
         return "Identity"
     return "Other"
 
@@ -39,7 +64,7 @@ def process_uploaded_bytes(
     original_filename: str,
     explicit_category: Optional[str] = None,
 ) -> Tuple[Document, bool, Optional[uuid.UUID]]:
-    """Execute the deterministic pipeline for uploaded document bytes.
+    """Execute the complete deterministic and intelligent pipeline for uploaded document bytes.
 
     Returns:
         (document: Document, is_duplicate: bool, duplicate_of_id: UUID | None)
@@ -114,43 +139,117 @@ def process_uploaded_bytes(
     stored_name, orig_rel_path = storage_service.save_original_file(
         file_bytes, original_filename, sha256_hash
     )
+    orig_abs_path = root / "original" / stored_name
 
-    # Determine category
-    category = explicit_category or infer_deterministic_category(original_filename)
+    # 5. Deterministic Category Baseline (80% deterministic philosophy)
+    inferred_cat = explicit_category or infer_deterministic_category(original_filename)
 
-    # Generate deterministic name & organize
+    # 6. Text Extraction (Digital PDF, DOCX, TXT) with OCR Fallback
+    extraction_res = extraction_service.extract_text_from_bytes(
+        file_bytes, clean_filename, detected_mime
+    )
+    extracted_text = extraction_res.text
+    normalized_text = normalization_service.clean_text(extracted_text)
+
+    # 7. AI Classification & Field Extraction (20% AI philosophy)
+    # If substantial text exists, consult AI; otherwise rely on deterministic heuristics
+    if normalized_text and len(normalized_text.strip()) >= 20:
+        ai_result = ai_service.analyze_document_text(normalized_text)
+    else:
+        # Fall back gracefully without network latency for stubs/empty files
+        ai_result = ai_service._deterministic_fallback(
+            f"{original_filename}\n{normalized_text}"
+        )
+
+    # Reconcile category: if deterministic rule has high confidence match from filename, align category
+    resolved_category = inferred_cat if inferred_cat != "Other" else normalize_category_name(ai_result.document_type)
+
+    # 8. Schema Validation & Confidence Scoring
+    validation_res = schema_validation_service.validate_and_score(
+        document_type=ai_result.document_type,
+        extracted_fields=ai_result.fields,
+        ai_confidence=ai_result.confidence,
+    )
+
+    # 9. Deterministic Naming & Organization
     det_name = storage_service.generate_deterministic_filename(
-        original_filename, category, sha256_hash
+        original_filename, resolved_category, sha256_hash
     )
     organized_rel_path = storage_service.organize_file(
-        root / "original" / stored_name,
-        category,
+        orig_abs_path,
+        resolved_category,
         det_name,
         is_duplicate=False,
     )
+
+    # Combine extracted metadata payload
+    metadata_payload = {
+        "summary": ai_result.summary,
+        "classification_source": ai_result.source,
+        "extraction_method": extraction_res.method,
+        "fields": validation_res.cleaned_fields,
+    }
+    if validation_res.validation_errors:
+        metadata_payload["validation_errors"] = validation_res.validation_errors
+
+    # Map status
+    final_status = DocumentStatus.PROCESSED if validation_res.status == "processed" else DocumentStatus.REVIEW_REQUIRED
 
     doc = Document(
         original_filename=original_filename,
         stored_filename=det_name,
         file_path=organized_rel_path,
         mime_type=detected_mime,
-        document_type=category,
+        document_type=resolved_category,
         file_size_bytes=file_size,
         sha256_hash=sha256_hash,
-        status=DocumentStatus.PROCESSED,
-        error_detail=None,
+        confidence_score=validation_res.confidence_score,
+        extracted_text=normalized_text[:10000] if normalized_text else None,
+        extracted_metadata=metadata_payload,
+        status=final_status,
+        error_detail="; ".join(validation_res.validation_errors) if validation_res.validation_errors else None,
     )
     db.add(doc)
     db.commit()
     db.refresh(doc)
 
-    # Record full lifecycle logs
+    # Record complete audit lifecycle logs
     log_service.record_log(db, doc.id, "intake", "info", f"File intake completed: {original_filename} ({file_size} bytes)")
     log_service.record_log(db, doc.id, "validation", "success", f"File structure validated ({detected_mime})")
     log_service.record_log(db, doc.id, "hashing", "info", f"Calculated SHA-256 hash: {sha256_hash}")
     log_service.record_log(db, doc.id, "duplicate_check", "success", "No duplicate document found in database.")
+
+    # Extraction log
+    extract_msg = f"Extracted {extraction_res.char_count} characters using {extraction_res.method} engine."
+    if extraction_res.had_ocr_fallback:
+        extract_msg += " (OCR fallback triggered)."
+    log_service.record_log(db, doc.id, "text_extraction", "success" if extraction_res.char_count > 0 else "info", extract_msg)
+
+    # AI log
+    log_service.record_log(
+        db,
+        doc.id,
+        "ai_analysis",
+        "success",
+        f"Classified as '{resolved_category}' (AI confidence {ai_result.confidence:.2f}) via {ai_result.source}.",
+    )
+
+    # Validation log
+    val_status = "success" if validation_res.is_valid else "warning"
+    val_msg = f"Schema validation completed (composite score: {validation_res.confidence_score:.2f})."
+    if validation_res.validation_errors:
+        val_msg += f" Notice: {'; '.join(validation_res.validation_errors)}"
+    log_service.record_log(db, doc.id, "schema_validation", val_status, val_msg)
+
+    # Organization & Completion logs
     log_service.record_log(db, doc.id, "naming", "info", f"Generated deterministic name: {det_name}")
-    log_service.record_log(db, doc.id, "organization", "success", f"Organized into category '{category}' at {organized_rel_path}")
-    log_service.record_log(db, doc.id, "completion", "success", "Deterministic processing pipeline completed successfully.")
+    log_service.record_log(db, doc.id, "organization", "success", f"Organized into category '{resolved_category}' at {organized_rel_path}")
+    log_service.record_log(
+        db,
+        doc.id,
+        "completion",
+        "success" if final_status == DocumentStatus.PROCESSED else "warning",
+        f"Pipeline completed with final status '{final_status}'.",
+    )
 
     return doc, False, None
