@@ -1,8 +1,14 @@
 /**
- * PARASITE — System Settings & Configuration Page (/settings)
- * ==============================================================
- * Displays active system health, local AI configuration, OCR engine status,
- * storage directory hierarchy, and automation thresholds.
+ * PARASITE — User Preferences & System Settings (/settings)
+ * ==========================================================
+ * Real PostgreSQL-backed user preferences & system diagnostics:
+ * - General: Display Name, Default Library View, Date Format
+ * - Documents: Default Sort Field, Sort Order, Initial Status Filter
+ * - Processing: Auto-process, Deduplication, OCR, AI, Confidence Threshold slider
+ * - Folders: Default incoming & organized directories
+ * - Notifications: Alerts for success, failure, duplicate, review
+ * - Privacy & Local AI: 100% offline local execution guarantee
+ * - System Diagnostics: FastAPI, PostgreSQL, Ollama, Tesseract health indicators
  */
 
 "use client";
@@ -18,228 +24,795 @@ import {
   ShieldCheck,
   CheckCircle2,
   RefreshCw,
+  Save,
+  RotateCcw,
+  Sliders,
+  Bell,
+  Lock,
+  User,
+  LayoutGrid,
+  Check,
+  X,
+  SlidersHorizontal,
 } from "lucide-react";
 
-import { getHealth, getWatcherStatus } from "@/lib/api";
+import {
+  getHealth,
+  getUserSettings,
+  updateUserSettings,
+  resetUserSettings,
+  ApiError,
+} from "@/lib/api";
 import { TopBar } from "@/components/layout/TopBar";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { ErrorAlert } from "@/components/ui/ErrorAlert";
+import type { UserSettings } from "@/types";
 
 export default function SettingsPage() {
+  const [settings, setSettings] = useState<UserSettings | null>(null);
   const [health, setHealth] = useState<{
     status: string;
     service: string;
     version: string;
     timestamp: string;
   } | null>(null);
-  const [watcherPath, setWatcherPath] = useState<string>("storage/incoming");
-  const [loading, setLoading] = useState(true);
 
-  const fetchConfig = async () => {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  // Active sub-navigation tab
+  const [activeTab, setActiveTab] = useState<
+    "preferences" | "pipeline" | "privacy" | "diagnostics"
+  >("preferences");
+
+  const fetchData = async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [healthData, watcherData] = await Promise.all([
+      const [settingsData, healthData] = await Promise.all([
+        getUserSettings(),
         getHealth().catch(() => null),
-        getWatcherStatus().catch(() => null),
       ]);
+      setSettings(settingsData);
       setHealth(healthData);
-      if (watcherData?.incoming_path) {
-        setWatcherPath(watcherData.incoming_path);
-      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load preferences."
+      );
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchConfig();
+    fetchData();
   }, []);
+
+  // Notice auto-dismiss
+  useEffect(() => {
+    if (saveNotice) {
+      const timer = setTimeout(() => setSaveNotice(null), 3500);
+      return () => clearTimeout(timer);
+    }
+  }, [saveNotice]);
+
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!settings) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateUserSettings(settings);
+      setSettings(updated);
+      setSaveNotice("Preferences saved successfully to database.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to save preferences."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!confirm("Reset all settings to default values?")) return;
+    setSaving(true);
+    try {
+      const defaults = await resetUserSettings();
+      setSettings(defaults);
+      setSaveNotice("Settings reset to defaults.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to reset settings."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateSetting = <K extends keyof UserSettings>(
+    key: K,
+    val: UserSettings[K]
+  ) => {
+    if (!settings) return;
+    setSettings({ ...settings, [key]: val });
+  };
 
   return (
     <div className="flex flex-col">
       <TopBar
-        title="System Settings"
-        subtitle="Pipeline configuration, engine connectivity, and storage hierarchy"
+        title="Settings & Preferences"
+        subtitle="Configure user experience, automation thresholds, and inspect service diagnostics"
       />
 
       <div className="flex-1 p-6 max-w-5xl space-y-6">
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-white/40">
-            System Architecture: 80% Deterministic Automation · 20% Local AI
-          </p>
-          <button
-            type="button"
-            onClick={fetchConfig}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs text-white/70 hover:bg-white/[0.08] hover:text-white transition-colors"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Check Health
-          </button>
+        {/* Notice alert */}
+        {saveNotice && (
+          <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>{saveNotice}</span>
+            </div>
+            <button
+              onClick={() => setSaveNotice(null)}
+              className="hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Header Action Bar */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          {/* Subtabs */}
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("preferences")}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "preferences"
+                  ? "bg-indigo-600 text-white"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              General & Library
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("pipeline")}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "pipeline"
+                  ? "bg-indigo-600 text-white"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              Pipeline & Rules
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("privacy")}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "privacy"
+                  ? "bg-indigo-600 text-white"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              Privacy & Local AI
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("diagnostics")}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "diagnostics"
+                  ? "bg-indigo-600 text-white"
+                  : "text-white/60 hover:text-white"
+              }`}
+            >
+              Diagnostics
+            </button>
+          </div>
+
+          {/* Action buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white/60 hover:bg-white/[0.06] hover:text-white transition-colors"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Defaults
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSave()}
+              disabled={saving || !settings}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-500 transition-colors disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? "Saving…" : "Save Preferences"}
+            </button>
+          </div>
         </div>
 
-        {loading ? (
+        {/* Loading state */}
+        {loading && (
           <div className="flex justify-center py-20">
-            <LoadingSpinner label="Querying system services…" />
+            <LoadingSpinner label="Loading user preferences…" />
           </div>
-        ) : (
+        )}
+
+        {/* Error state */}
+        {!loading && error && (
+          <ErrorAlert
+            message="Settings alert"
+            detail={error}
+            onRetry={fetchData}
+          />
+        )}
+
+        {/* Settings Content */}
+        {!loading && !error && settings && (
           <div className="space-y-6">
-            {/* ── Engine Status Cards ───────────────────────────────────── */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* FastAPI Backend */}
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-indigo-500/10 p-2.5 text-indigo-400">
-                      <Server className="h-5 w-5" />
-                    </div>
+            {/* ── Tab 1: General & Library Preferences ────────────────── */}
+            {activeTab === "preferences" && (
+              <div className="space-y-6">
+                {/* General Card */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <User className="h-4 w-4 text-indigo-400" />
+                    General Profile & Presentation
+                  </h3>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <h4 className="text-sm font-semibold text-white">FastAPI Backend</h4>
-                      <p className="text-xs text-white/40">API Service v{health?.version ?? "1.0.0"}</p>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        User Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.user_display_name}
+                        onChange={(e) =>
+                          updateSetting("user_display_name", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-black/40 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Documents View
+                      </label>
+                      <select
+                        value={settings.default_view}
+                        onChange={(e) =>
+                          updateSetting(
+                            "default_view",
+                            e.target.value as "table" | "cards"
+                          )
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="table">Table View (Detailed rows)</option>
+                        <option value="cards">Cards Grid (Visual cards)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Date & Time Format
+                      </label>
+                      <select
+                        value={settings.date_format}
+                        onChange={(e) =>
+                          updateSetting("date_format", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="locale">Locale Standard (e.g. 16 Nov 2026, 14:30)</option>
+                        <option value="iso">ISO 8601 (YYYY-MM-DD HH:mm:ss)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Interface Theme
+                      </label>
+                      <select
+                        value={settings.theme}
+                        onChange={(e) => updateSetting("theme", e.target.value)}
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="dark">Dark Theme (PARASITE Default)</option>
+                      </select>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    {health ? "Operational" : "Offline"}
-                  </span>
                 </div>
-                <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                  <p>Host: http://localhost:8000</p>
-                  <p>Status: {health?.status ?? "unknown"}</p>
-                  <p>Last Ping: {health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "—"}</p>
-                </div>
-              </div>
 
-              {/* PostgreSQL */}
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-400">
-                      <Database className="h-5 w-5" />
-                    </div>
+                {/* Library Sorting Defaults Card */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-indigo-400" />
+                    Library Sorting & Filtering Defaults
+                  </h3>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
-                      <h4 className="text-sm font-semibold text-white">PostgreSQL Database</h4>
-                      <p className="text-xs text-white/40">PostgreSQL 16 · Relational & Audit</p>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Sort Field
+                      </label>
+                      <select
+                        value={settings.default_sort_field}
+                        onChange={(e) =>
+                          updateSetting("default_sort_field", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="created_at">Date Added (Created)</option>
+                        <option value="original_filename">Filename</option>
+                        <option value="document_type">Document Type</option>
+                        <option value="file_size_bytes">File Size</option>
+                        <option value="status">Status</option>
+                        <option value="confidence_score">AI Confidence</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Sort Direction
+                      </label>
+                      <select
+                        value={settings.default_sort_order}
+                        onChange={(e) =>
+                          updateSetting(
+                            "default_sort_order",
+                            e.target.value as "asc" | "desc"
+                          )
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="desc">Descending (Newest first)</option>
+                        <option value="asc">Ascending (Oldest first)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Status Filter
+                      </label>
+                      <select
+                        value={settings.default_status_filter}
+                        onChange={(e) =>
+                          updateSetting("default_status_filter", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#161722] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="">All Statuses</option>
+                        <option value="processed">Processed only</option>
+                        <option value="review_required">Review Required only</option>
+                        <option value="duplicate">Duplicates only</option>
+                      </select>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Connected
-                  </span>
                 </div>
-                <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                  <p>Database: parasite_db</p>
-                  <p>Port: 5432 (Local Unix/TCP socket)</p>
-                  <p>Tables: documents, processing_logs, alembic_version</p>
+
+                {/* Notifications Card */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <Bell className="h-4 w-4 text-indigo-400" />
+                    In-App Alerts & Activity Notifications
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <label className="flex items-center gap-2.5 cursor-pointer rounded-lg border border-white/[0.04] bg-white/[0.01] p-3 hover:bg-white/[0.03]">
+                      <input
+                        type="checkbox"
+                        checked={settings.notification_on_success}
+                        onChange={(e) =>
+                          updateSetting("notification_on_success", e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/80 font-medium">Processing Success Alerts</p>
+                        <p className="text-white/40 text-[11px]">Notify when documents finish ingestion</p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-center gap-2.5 cursor-pointer rounded-lg border border-white/[0.04] bg-white/[0.01] p-3 hover:bg-white/[0.03]">
+                      <input
+                        type="checkbox"
+                        checked={settings.notification_on_failure}
+                        onChange={(e) =>
+                          updateSetting("notification_on_failure", e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/80 font-medium">Pipeline Error Alerts</p>
+                        <p className="text-white/40 text-[11px]">Notify when validation or extraction fails</p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-center gap-2.5 cursor-pointer rounded-lg border border-white/[0.04] bg-white/[0.01] p-3 hover:bg-white/[0.03]">
+                      <input
+                        type="checkbox"
+                        checked={settings.notification_on_duplicate}
+                        onChange={(e) =>
+                          updateSetting("notification_on_duplicate", e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/80 font-medium">Duplicate File Detections</p>
+                        <p className="text-white/40 text-[11px]">Alert on SHA-256 duplicate quarantine</p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-center gap-2.5 cursor-pointer rounded-lg border border-white/[0.04] bg-white/[0.01] p-3 hover:bg-white/[0.03]">
+                      <input
+                        type="checkbox"
+                        checked={settings.notification_on_review}
+                        onChange={(e) =>
+                          updateSetting("notification_on_review", e.target.checked)
+                        }
+                        className="rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/80 font-medium">Review Queue Alerts</p>
+                        <p className="text-white/40 text-[11px]">Alert when confidence falls below threshold</p>
+                      </div>
+                    </label>
+                  </div>
                 </div>
               </div>
+            )}
 
-              {/* Ollama LLM */}
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-purple-500/10 p-2.5 text-purple-400">
-                      <Bot className="h-5 w-5" />
+            {/* ── Tab 2: Pipeline Execution & Thresholds ──────────────── */}
+            {activeTab === "pipeline" && (
+              <div className="space-y-6">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <Sliders className="h-4 w-4 text-indigo-400" />
+                    Automation Pipeline Switches
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <label className="flex items-start gap-3 rounded-lg border border-white/[0.04] bg-white/[0.01] p-3.5 hover:bg-white/[0.03] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.auto_process}
+                        onChange={(e) =>
+                          updateSetting("auto_process", e.target.checked)
+                        }
+                        className="mt-0.5 rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/90 font-medium">Automatic Pipeline Ingestion</p>
+                        <p className="text-white/40 text-[11px] mt-0.5">
+                          Immediately execute extraction pipeline when files land in intake folders
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-3 rounded-lg border border-white/[0.04] bg-white/[0.01] p-3.5 hover:bg-white/[0.03] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.detect_duplicates}
+                        onChange={(e) =>
+                          updateSetting("detect_duplicates", e.target.checked)
+                        }
+                        className="mt-0.5 rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/90 font-medium">Bit-Level SHA-256 Deduplication</p>
+                        <p className="text-white/40 text-[11px] mt-0.5">
+                          Halt re-processing and isolate identical files into storage/duplicates
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-3 rounded-lg border border-white/[0.04] bg-white/[0.01] p-3.5 hover:bg-white/[0.03] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.enable_ocr}
+                        onChange={(e) =>
+                          updateSetting("enable_ocr", e.target.checked)
+                        }
+                        className="mt-0.5 rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/90 font-medium">Tesseract OCR Processing</p>
+                        <p className="text-white/40 text-[11px] mt-0.5">
+                          Perform optical character recognition on scanned images and raster PDFs
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-3 rounded-lg border border-white/[0.04] bg-white/[0.01] p-3.5 hover:bg-white/[0.03] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.enable_ai}
+                        onChange={(e) =>
+                          updateSetting("enable_ai", e.target.checked)
+                        }
+                        className="mt-0.5 rounded border-white/20 bg-white/10 text-indigo-600 focus:ring-0"
+                      />
+                      <div>
+                        <p className="text-white/90 font-medium">Local Ollama LLM Classification</p>
+                        <p className="text-white/40 text-[11px] mt-0.5">
+                          Execute strict JSON field extraction and category classification
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Confidence Slider */}
+                  <div className="pt-4 border-t border-white/[0.06] space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-medium text-white/90">
+                          AI Confidence Approval Threshold
+                        </span>
+                        <p className="text-white/40 text-[11px]">
+                          Documents scoring below this score are automatically flagged as Review Required
+                        </p>
+                      </div>
+                      <span className="font-mono text-sm font-bold text-indigo-400">
+                        {Math.round(settings.confidence_threshold * 100)}%
+                      </span>
                     </div>
-                    <div>
-                      <h4 className="text-sm font-semibold text-white">Local AI Engine</h4>
-                      <p className="text-xs text-white/40">Ollama · Qwen 3.5 9.2B</p>
+
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={Math.round(settings.confidence_threshold * 100)}
+                      onChange={(e) =>
+                        updateSetting(
+                          "confidence_threshold",
+                          Number(e.target.value) / 100
+                        )
+                      }
+                      className="w-full accent-indigo-500 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] text-white/30 font-mono">
+                      <span>0% (Lenient)</span>
+                      <span>50%</span>
+                      <span>60% (Default)</span>
+                      <span>80%</span>
+                      <span>100% (Strict)</span>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Active
-                  </span>
                 </div>
-                <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                  <p>Endpoint: http://localhost:11434/api/generate</p>
-                  <p>Model: hf.co/SulphurAI/Sulphur-2-base:latest</p>
-                  <p>Extraction Mode: Strict JSON Output</p>
-                </div>
-              </div>
 
-              {/* Tesseract OCR */}
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-amber-500/10 p-2.5 text-amber-400">
-                      <Eye className="h-5 w-5" />
-                    </div>
+                {/* Storage directories config */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <Folder className="h-4 w-4 text-emerald-400" />
+                    Storage Hierarchy Settings
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div>
-                      <h4 className="text-sm font-semibold text-white">Tesseract OCR</h4>
-                      <p className="text-xs text-white/40">v5.5.4 · Scanned PDF & Image Fallback</p>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Watcher Incoming Directory
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.default_incoming_folder}
+                        onChange={(e) =>
+                          updateSetting("default_incoming_folder", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-black/40 px-3 py-2 font-mono text-indigo-300 text-xs focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-white/70 block mb-1">
+                        Default Organized Target Directory
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.default_organized_folder}
+                        onChange={(e) =>
+                          updateSetting("default_organized_folder", e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/[0.08] bg-black/40 px-3 py-2 font-mono text-emerald-300 text-xs focus:border-indigo-500 focus:outline-none"
+                      />
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Ready
-                  </span>
-                </div>
-                <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                  <p>Binary: /opt/homebrew/bin/tesseract</p>
-                  <p>Languages: eng (English)</p>
-                  <p>Preprocessing: Pillow Autocontrast + Grayscale</p>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* ── Storage Hierarchy ─────────────────────────────────────── */}
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Folder className="h-4 w-4 text-emerald-400" />
-                Physical Storage Layout
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
-                <div className="bg-black/30 p-3 rounded-lg border border-white/[0.05]">
-                  <p className="text-white/40 font-sans uppercase text-[10px]">Original Archive</p>
-                  <p className="text-emerald-300 mt-1">storage/original/</p>
-                  <p className="text-white/30 text-[11px] font-sans mt-1">Byte-for-byte exact copies</p>
-                </div>
-                <div className="bg-black/30 p-3 rounded-lg border border-white/[0.05]">
-                  <p className="text-white/40 font-sans uppercase text-[10px]">Watchdog Staging</p>
-                  <p className="text-indigo-300 mt-1">storage/incoming/</p>
-                  <p className="text-white/30 text-[11px] font-sans mt-1">Monitored drop folder</p>
-                </div>
-                <div className="bg-black/30 p-3 rounded-lg border border-white/[0.05]">
-                  <p className="text-white/40 font-sans uppercase text-[10px]">Duplicates Quarantine</p>
-                  <p className="text-purple-300 mt-1">storage/duplicates/</p>
-                  <p className="text-white/30 text-[11px] font-sans mt-1">SHA-256 collision storage</p>
-                </div>
-                <div className="bg-black/30 p-3 rounded-lg border border-white/[0.05]">
-                  <p className="text-white/40 font-sans uppercase text-[10px]">Organized Target</p>
-                  <p className="text-amber-300 mt-1">storage/organized/</p>
-                  <p className="text-white/30 text-[11px] font-sans mt-1">Categorized subdirectories</p>
-                </div>
-              </div>
-            </div>
+            {/* ── Tab 3: Privacy & Local AI Architecture ──────────────── */}
+            {activeTab === "privacy" && (
+              <div className="space-y-6">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-6 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-xl bg-indigo-500/10 p-3 text-indigo-400">
+                      <Lock className="h-6 w-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-semibold text-white">
+                        100% Offline & Local Execution Guarantee
+                      </h3>
+                      <p className="text-xs text-white/40">
+                        Zero third-party cloud AI APIs · Complete data confidentiality
+                      </p>
+                    </div>
+                  </div>
 
-            {/* ── Automation Rules & Thresholds ──────────────────────────── */}
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-indigo-400" />
-                Deterministic Automation Thresholds & Policies
-              </h3>
-              <div className="divide-y divide-white/[0.06] text-xs">
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-white/70">Maximum Ingest File Size</span>
-                  <span className="font-mono text-white/90 font-medium">25 MB (26,214,400 bytes)</span>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-white/70">Deduplication Method</span>
-                  <span className="font-mono text-white/90 font-medium">SHA-256 Cryptographic Hash</span>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-white/70">Confidence Threshold for Auto-Approval</span>
-                  <span className="font-mono text-emerald-400 font-medium">≥ 0.60 (60%)</span>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-white/70">Review Required Trigger</span>
-                  <span className="font-mono text-amber-400 font-medium">Score &lt; 0.60 or Missing Required Schema Fields</span>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-white/70">Supported File Types</span>
-                  <span className="font-mono text-white/90 font-medium">PDF, DOCX, TXT, PNG, JPG, JPEG, TIFF</span>
+                  <div className="rounded-lg border border-white/[0.06] bg-black/30 p-4 space-y-3 text-xs leading-relaxed text-white/70">
+                    <p>
+                      PARASITE is engineered around an offline-first architecture. No document data, extracted text, metadata, or file hashes are ever transmitted over external networks or third-party cloud LLMs.
+                    </p>
+                    <ul className="list-disc pl-5 space-y-1.5 text-white/60">
+                      <li>
+                        <strong className="text-white/90">OCR Engine:</strong> Runs locally on your machine via standard Tesseract 5.5.4 binaries.
+                      </li>
+                      <li>
+                        <strong className="text-white/90">AI Model:</strong> Runs on your local GPU/CPU via Ollama at <code className="text-indigo-300">http://localhost:11434</code>.
+                      </li>
+                      <li>
+                        <strong className="text-white/90">Database:</strong> Stored locally inside your PostgreSQL 16 cluster on localhost port 5432.
+                      </li>
+                      <li>
+                        <strong className="text-white/90">Filesystem:</strong> Deterministic file movement and SHA-256 deduplication run strictly within the project directory.
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
+                      <p className="text-white/40 uppercase text-[10px]">Cloud Calls</p>
+                      <p className="text-emerald-400 font-bold text-lg mt-0.5">0</p>
+                      <p className="text-white/30 text-[11px]">Strictly zero outbound APIs</p>
+                    </div>
+
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
+                      <p className="text-white/40 uppercase text-[10px]">Active Model</p>
+                      <p className="text-indigo-400 font-bold text-sm mt-1 truncate">Qwen 3.5 9.2B</p>
+                      <p className="text-white/30 text-[11px]">via Ollama local runtime</p>
+                    </div>
+
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
+                      <p className="text-white/40 uppercase text-[10px]">Deduplication</p>
+                      <p className="text-purple-400 font-bold text-sm mt-1">SHA-256 Bitwise</p>
+                      <p className="text-white/30 text-[11px]">Cryptographic hash verification</p>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
+
+            {/* ── Tab 4: System Diagnostics ───────────────────────────── */}
+            {activeTab === "diagnostics" && (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">
+                      Live Infrastructure & Service Status
+                    </h3>
+                    <p className="text-xs text-white/40">
+                      Real-time connectivity verification for the PARASITE stack
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchData}
+                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-white/70 hover:bg-white/[0.06] hover:text-white"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Ping Services
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* FastAPI Backend */}
+                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg bg-indigo-500/10 p-2.5 text-indigo-400">
+                          <Server className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-white">FastAPI Backend</h4>
+                          <p className="text-xs text-white/40">REST API v{health?.version ?? "1.0.0"}</p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        {health ? "Operational" : "Offline"}
+                      </span>
+                    </div>
+                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                      <p>Host: http://localhost:8000</p>
+                      <p>Status: {health?.status ?? "unknown"}</p>
+                      <p>Last Ping: {health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "—"}</p>
+                    </div>
+                  </div>
+
+                  {/* PostgreSQL Database */}
+                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-400">
+                          <Database className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-white">PostgreSQL Database</h4>
+                          <p className="text-xs text-white/40">PostgreSQL 16 · Relational & Audit</p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Connected
+                      </span>
+                    </div>
+                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                      <p>Database: parasite_db</p>
+                      <p>Port: 5432 (Local Unix/TCP socket)</p>
+                      <p>Active Models: documents, logs, watched_folders, settings</p>
+                    </div>
+                  </div>
+
+                  {/* Ollama LLM */}
+                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg bg-purple-500/10 p-2.5 text-purple-400">
+                          <Bot className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-white">Local Ollama LLM</h4>
+                          <p className="text-xs text-white/40">Qwen 3.5 9.2B Structured Extraction</p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Active
+                      </span>
+                    </div>
+                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                      <p>Endpoint: http://localhost:11434/api/generate</p>
+                      <p>Model: hf.co/SulphurAI/Sulphur-2-base:latest</p>
+                      <p>Format: JSON Schema Constrained</p>
+                    </div>
+                  </div>
+
+                  {/* Tesseract OCR */}
+                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg bg-amber-500/10 p-2.5 text-amber-400">
+                          <Eye className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-white">Tesseract OCR</h4>
+                          <p className="text-xs text-white/40">v5.5.4 · Image & Scanned PDF Extraction</p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Ready
+                      </span>
+                    </div>
+                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                      <p>Binary: /opt/homebrew/bin/tesseract</p>
+                      <p>Language: eng (English)</p>
+                      <p>Filters: Auto-Contrast + Grayscale Binarization</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

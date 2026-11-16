@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.api.routes import documents, health
+from app.api.routes import analytics, documents, health, settings as user_settings, watched_folders
 
 # ── Application factory ────────────────────────────────────────────────────
 
@@ -39,6 +39,9 @@ app.add_middleware(
 
 app.include_router(health.router, tags=["Health"])
 app.include_router(documents.router, prefix="/api", tags=["Documents"])
+app.include_router(analytics.router, prefix="/api", tags=["Analytics"])
+app.include_router(watched_folders.router, prefix="/api", tags=["Watched Folders"])
+app.include_router(user_settings.router, prefix="/api", tags=["Settings"])
 
 # ── Global exception handler ───────────────────────────────────────────────
 

@@ -12,11 +12,17 @@
 
 import type {
   CreateDocumentPayload,
+  DashboardAnalyticsResponse,
   Document,
   DocumentListResponse,
   DocumentUploadResponse,
+  FolderScanResponse,
   ProcessingLog,
   UpdateDocumentPayload,
+  UserSettings,
+  WatchedFolder,
+  WatchedFolderCreatePayload,
+  WatchedFolderUpdatePayload,
   WatcherStatus,
 } from "@/types";
 
@@ -99,17 +105,46 @@ export async function getHealth(): Promise<{
   return apiFetch("/health");
 }
 
+// ── Dashboard Analytics ─────────────────────────────────────────────────────
+
+export async function getAnalytics(
+  timeRange: string = "all"
+): Promise<DashboardAnalyticsResponse> {
+  const query = new URLSearchParams({ time_range: timeRange });
+  return apiFetch<DashboardAnalyticsResponse>(`/api/analytics?${query.toString()}`);
+}
+
 // ── Documents ─────────────────────────────────────────────────────────────────
 
-export async function listDocuments(params?: {
+export interface ListDocumentsParams {
   status?: string;
   search?: string;
+  document_type?: string;
+  file_type?: string;
+  is_duplicate?: boolean;
+  review_required?: boolean;
+  date_range?: string;
+  sort_by?: string;
+  sort_order?: "asc" | "desc" | string;
   skip?: number;
   limit?: number;
-}): Promise<DocumentListResponse> {
+}
+
+export async function listDocuments(
+  params?: ListDocumentsParams
+): Promise<DocumentListResponse> {
   const query = new URLSearchParams();
   if (params?.status) query.set("status", params.status);
   if (params?.search) query.set("search", params.search);
+  if (params?.document_type) query.set("document_type", params.document_type);
+  if (params?.file_type) query.set("file_type", params.file_type);
+  if (params?.is_duplicate !== undefined)
+    query.set("is_duplicate", String(params.is_duplicate));
+  if (params?.review_required !== undefined)
+    query.set("review_required", String(params.review_required));
+  if (params?.date_range) query.set("date_range", params.date_range);
+  if (params?.sort_by) query.set("sort_by", params.sort_by);
+  if (params?.sort_order) query.set("sort_order", params.sort_order);
   if (params?.skip !== undefined) query.set("skip", String(params.skip));
   if (params?.limit !== undefined) query.set("limit", String(params.limit));
 
@@ -194,7 +229,65 @@ export function getDownloadUrl(id: string): string {
   return `${API_BASE_URL}/api/documents/${id}/download`;
 }
 
-// ── Watcher ──────────────────────────────────────────────────────────────────
+// ── Watched Folders ──────────────────────────────────────────────────────────
+
+export async function getWatchedFolders(): Promise<WatchedFolder[]> {
+  return apiFetch<WatchedFolder[]>("/api/watched-folders");
+}
+
+export async function createWatchedFolder(
+  payload: WatchedFolderCreatePayload
+): Promise<WatchedFolder> {
+  return apiFetch<WatchedFolder>("/api/watched-folders", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateWatchedFolder(
+  id: string,
+  payload: WatchedFolderUpdatePayload
+): Promise<WatchedFolder> {
+  return apiFetch<WatchedFolder>(`/api/watched-folders/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteWatchedFolder(id: string): Promise<void> {
+  return apiFetch<void>(`/api/watched-folders/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function scanWatchedFolder(id: string): Promise<FolderScanResponse> {
+  return apiFetch<FolderScanResponse>(`/api/watched-folders/${id}/scan`, {
+    method: "POST",
+  });
+}
+
+// ── User Settings ───────────────────────────────────────────────────────────
+
+export async function getUserSettings(): Promise<UserSettings> {
+  return apiFetch<UserSettings>("/api/settings");
+}
+
+export async function updateUserSettings(
+  payload: Partial<UserSettings>
+): Promise<UserSettings> {
+  return apiFetch<UserSettings>("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetUserSettings(): Promise<UserSettings> {
+  return apiFetch<UserSettings>("/api/settings/reset", {
+    method: "POST",
+  });
+}
+
+// ── Legacy Watcher Control ───────────────────────────────────────────────────
 
 export async function getWatcherStatus(): Promise<WatcherStatus> {
   return apiFetch<WatcherStatus>("/api/watcher/status");

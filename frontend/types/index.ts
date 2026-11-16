@@ -67,6 +67,138 @@ export interface WatcherStatus {
   status?: string;
 }
 
+// ── Watched Folders ──────────────────────────────────────────────────────────
+
+export interface WatchedFolder {
+  id: string;
+  name: string;
+  folder_path: string;
+  is_active: boolean;
+  process_automatically: boolean;
+  move_processed: boolean;
+  detect_duplicates: boolean;
+  run_ocr: boolean;
+  run_ai: boolean;
+  require_review: boolean;
+  processed_count: number;
+  last_activity_at?: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WatchedFolderCreatePayload {
+  name: string;
+  folder_path: string;
+  is_active?: boolean;
+  process_automatically?: boolean;
+  move_processed?: boolean;
+  detect_duplicates?: boolean;
+  run_ocr?: boolean;
+  run_ai?: boolean;
+  require_review?: boolean;
+}
+
+export interface WatchedFolderUpdatePayload {
+  name?: string;
+  is_active?: boolean;
+  process_automatically?: boolean;
+  move_processed?: boolean;
+  detect_duplicates?: boolean;
+  run_ocr?: boolean;
+  run_ai?: boolean;
+  require_review?: boolean;
+}
+
+export interface FolderScanResponse {
+  folder: string;
+  processed_count: number;
+  files: string[];
+}
+
+// ── User Settings ───────────────────────────────────────────────────────────
+
+export interface UserSettings {
+  user_display_name: string;
+  default_view: "table" | "cards";
+  date_format: string;
+  default_sort_field: string;
+  default_sort_order: "asc" | "desc";
+  default_status_filter: string;
+  default_type_filter: string;
+  auto_process: boolean;
+  detect_duplicates: boolean;
+  enable_ocr: boolean;
+  enable_ai: boolean;
+  confidence_threshold: number;
+  notification_on_success: boolean;
+  notification_on_failure: boolean;
+  notification_on_duplicate: boolean;
+  notification_on_review: boolean;
+  default_incoming_folder: string;
+  default_organized_folder: string;
+  theme: string;
+}
+
+// ── Dashboard Analytics ─────────────────────────────────────────────────────
+
+export interface AnalyticsSummary {
+  total: number;
+  processed: number;
+  processing: number;
+  failed: number;
+  duplicate: number;
+  review_required: number;
+  pending: number;
+  success_rate: number;
+  avg_confidence: number;
+}
+
+export interface TypeDistributionItem {
+  type: string;
+  count: number;
+  percentage: number;
+  color: string;
+}
+
+export interface StatusDistributionItem {
+  status: string;
+  label: string;
+  count: intNumber;
+  color: string;
+}
+
+// Helper alias
+type intNumber = number;
+
+export interface OutcomeByTypeItem {
+  type: string;
+  processed: number;
+  review_required: number;
+  duplicate: number;
+  failed: number;
+  total: number;
+}
+
+export interface ProcessingTrendItem {
+  date: string;
+  label: string;
+  total: number;
+  processed: number;
+  failed: number;
+  duplicate: number;
+}
+
+export interface DashboardAnalyticsResponse {
+  time_range: string;
+  summary: AnalyticsSummary;
+  type_distribution: TypeDistributionItem[];
+  status_distribution: StatusDistributionItem[];
+  outcomes_by_type: OutcomeByTypeItem[];
+  processing_trend: ProcessingTrendItem[];
+  recent_documents: Document[];
+}
+
 // ── Create / Update payloads ────────────────────────────────────────────────
 
 export interface CreateDocumentPayload {
@@ -91,7 +223,7 @@ export type ApiState<T> =
   | { status: "success"; data: T }
   | { status: "error"; message: string };
 
-// ── Dashboard summary ───────────────────────────────────────────────────────
+// ── Legacy Dashboard summary ────────────────────────────────────────────────
 
 export interface DashboardSummary {
   total: number;
