@@ -86,8 +86,8 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col">
       <TopBar
-        title="Document Analytics"
-        subtitle="Real-time pipeline metrics and document distribution analytics"
+        title="Dashboard"
+        subtitle="What's happening with my documents?"
       />
 
       <div className="flex-1 p-6 space-y-6">
@@ -159,8 +159,8 @@ export default function DashboardPage() {
         {!loading && !error && !hasDocuments && (
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-8">
             <EmptyState
-              title="No documents ingested yet"
-              description="Get started by uploading your first document or drop files into a monitored incoming folder to start automatic OCR and classification."
+              title="No documents yet"
+              description="Your document analytics will appear here once PARASITE processes some documents. Add a document or monitor a folder to get started."
               action={
                 <div className="flex items-center justify-center gap-3">
                   <button
@@ -168,14 +168,14 @@ export default function DashboardPage() {
                     className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
                   >
                     <Upload className="h-4 w-4" />
-                    Upload File
+                    Add Document
                   </button>
                   <Link
                     href="/processing"
                     className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.04] px-4 py-2 text-xs font-medium text-white/80 hover:bg-white/[0.08] transition-colors"
                   >
                     <FolderSync className="h-4 w-4 text-indigo-400" />
-                    Monitored Folders
+                    Manage Folders
                   </Link>
                 </div>
               }

@@ -29,7 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Documents", href: "/documents", icon: FileText },
   { label: "Processing", href: "/processing", icon: FolderSync },
-  { label: "Activity Logs", href: "/logs", icon: Activity },
+  { label: "Activity", href: "/logs", icon: Activity },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 

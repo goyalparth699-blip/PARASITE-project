@@ -229,8 +229,8 @@ export default function ProcessingPage() {
   return (
     <div className="flex flex-col">
       <TopBar
-        title="Processing & Monitored Folders"
-        subtitle="Manage directory watchers, automated file intake triggers, and OCR/AI pipelines"
+        title="Processing"
+        subtitle="Manage how PARASITE monitors and processes your documents"
       />
 
       <div className="flex-1 p-6 space-y-6 max-w-7xl">
@@ -310,10 +310,10 @@ export default function ProcessingPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-semibold text-white">
-                Monitored Directory Locations
+                Monitored Folders
               </h2>
               <p className="text-xs text-white/40">
-                Incoming folders watched by filesystem events for automatic ingestion, deduplication, and classification
+                PARASITE watches these folders on your computer for new documents.
               </p>
             </div>
 
@@ -452,10 +452,10 @@ export default function ProcessingPage() {
                               isScanning ? "animate-spin text-indigo-400" : ""
                             }`}
                           />
-                          {isScanning ? "Scanning…" : "Scan Now"}
+                          {isScanning ? "Processing…" : "Process Existing Files"}
                         </button>
 
-                        {/* Pause / Resume */}
+                        {/* Pause / Enable */}
                         <button
                           type="button"
                           onClick={() => handleToggleActive(folder)}
@@ -474,7 +474,7 @@ export default function ProcessingPage() {
                           ) : (
                             <>
                               <Play className="h-3.5 w-3.5" />
-                              Resume
+                              Enable
                             </>
                           )}
                         </button>

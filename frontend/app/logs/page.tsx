@@ -74,8 +74,8 @@ export default function LogsPage() {
   return (
     <div className="flex flex-col">
       <TopBar
-        title="Activity Logs"
-        subtitle={`Audit trail of all pipeline lifecycle events (${logs.length} logged)`}
+        title="Activity"
+        subtitle={`History of all document processing events and system actions (${logs.length} events)`}
       />
 
       <div className="flex-1 p-6 space-y-4">
