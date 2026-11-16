@@ -1,16 +1,19 @@
 /**
- * PARASITE — Dashboard Page (/)
- * ================================
- * Fetches live document data from the backend and renders:
- * - Status breakdown summary cards (Total, Processed, Review Required, Duplicates, Pending, Failed)
- * - Quick upload trigger
- * - Recent documents list
- * - Real-time pipeline stats
+ * PARASITE — Analytics Dashboard Page (/)
+ * =========================================
+ * Comprehensive document processing analytics:
+ * - Dynamic Time Period filtering (Today, Last 7 days, Last 30 days, All time)
+ * - 8 Core metric cards (Total, Processed, Review Needed, Duplicates, Pending, Failed, Success Rate, Avg Confidence)
+ * - 4 Interactive Recharts visualizations (Donut, Bar, Horizontal Stacked Bar, Area Trend)
+ * - Status distribution breakdown
+ * - Actionable empty state when no documents exist
+ * - Recent documents activity feed
  */
 
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   FileText,
   Clock,
@@ -20,57 +23,49 @@ import {
   Copy,
   AlertTriangle,
   Upload,
+  TrendingUp,
+  Brain,
+  FolderSync,
+  PieChart as PieChartIcon,
+  BarChart3,
+  Calendar,
 } from "lucide-react";
 
-import { listDocuments } from "@/lib/api";
+import { getAnalytics } from "@/lib/api";
 import { TopBar } from "@/components/layout/TopBar";
 import { StatsCard } from "@/components/documents/StatsCard";
 import { RecentDocuments } from "@/components/documents/RecentDocuments";
 import { UploadModal } from "@/components/documents/UploadModal";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import type { DashboardSummary } from "@/types";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { TypeDistributionChart } from "@/components/dashboard/TypeDistributionChart";
+import { VolumeComparisonChart } from "@/components/dashboard/VolumeComparisonChart";
+import { ProcessingHealthChart } from "@/components/dashboard/ProcessingHealthChart";
+import { ProcessingTrendChart } from "@/components/dashboard/ProcessingTrendChart";
+import { StatusBreakdownBar } from "@/components/dashboard/StatusBreakdownBar";
+import type { DashboardAnalyticsResponse } from "@/types";
+
+type TimeRangeOption = "today" | "7d" | "30d" | "all";
 
 export default function DashboardPage() {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [data, setData] = useState<DashboardAnalyticsResponse | null>(null);
+  const [timeRange, setTimeRange] = useState<TimeRangeOption>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (range: TimeRangeOption) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await listDocuments({ limit: 500 });
-
-      const pending = result.items.filter((d) => d.status === "pending").length;
-      const processing = result.items.filter(
-        (d) => d.status === "processing"
-      ).length;
-      const processed = result.items.filter(
-        (d) => d.status === "processed"
-      ).length;
-      const failed = result.items.filter((d) => d.status === "failed").length;
-      const duplicate = result.items.filter((d) => d.status === "duplicate").length;
-      const review_required = result.items.filter(
-        (d) => d.status === "review_required"
-      ).length;
-
-      setSummary({
-        total: result.total,
-        pending,
-        processing,
-        processed,
-        failed,
-        duplicate,
-        review_required,
-        recent: result.items.slice(0, 5),
-      });
+      const result = await getAnalytics(range);
+      setData(result);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Failed to load dashboard data."
+          : "Failed to load dashboard analytics."
       );
     } finally {
       setLoading(false);
@@ -78,100 +73,277 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchData(timeRange);
+  }, [fetchData, timeRange]);
+
+  const handleTimeRangeChange = (range: TimeRangeOption) => {
+    setTimeRange(range);
+  };
+
+  const summary = data?.summary;
+  const hasDocuments = (summary?.total ?? 0) > 0;
 
   return (
     <div className="flex flex-col">
       <TopBar
-        title="Dashboard"
-        subtitle="Overview of your document processing pipeline"
+        title="Document Analytics"
+        subtitle="Real-time pipeline metrics and document distribution analytics"
       />
 
       <div className="flex-1 p-6 space-y-6">
-        {/* ── Actions bar ────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-white/40">
-            Pipeline: 80% Deterministic Automation · 20% Local AI
-          </p>
-          <button
-            type="button"
-            onClick={() => setIsUploadOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
-          >
-            <Upload className="h-4 w-4" />
-            Upload Document
-          </button>
+        {/* ── Control Header: Time Period Selector & Actions ────────────── */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          {/* Time range pills */}
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] p-1">
+            <Calendar className="ml-2 mr-1 h-3.5 w-3.5 text-white/40" />
+            {(
+              [
+                { label: "Today", value: "today" },
+                { label: "Last 7 Days", value: "7d" },
+                { label: "Last 30 Days", value: "30d" },
+                { label: "All Time", value: "all" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => handleTimeRangeChange(opt.value)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
+                  timeRange === opt.value
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-white/60 hover:text-white hover:bg-white/[0.05]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => fetchData(timeRange)}
+              className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-medium text-white/70 hover:bg-white/[0.06] hover:text-white transition-colors"
+              title="Refresh Analytics"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsUploadOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+            >
+              <Upload className="h-4 w-4" />
+              Upload Document
+            </button>
+          </div>
         </div>
 
         {/* ── Loading ─────────────────────────────────────────────────── */}
         {loading && (
-          <div className="flex justify-center py-16">
-            <LoadingSpinner label="Loading dashboard…" />
+          <div className="flex justify-center py-20">
+            <LoadingSpinner label="Aggregating pipeline metrics…" />
           </div>
         )}
 
         {/* ── Error ───────────────────────────────────────────────────── */}
         {!loading && error && (
           <ErrorAlert
-            message="Could not load dashboard data"
+            message="Could not load analytics"
             detail={error}
-            onRetry={fetchData}
+            onRetry={() => fetchData(timeRange)}
           />
         )}
 
-        {/* ── Content ─────────────────────────────────────────────────── */}
-        {!loading && !error && summary && (
+        {/* ── Empty State ─────────────────────────────────────────────── */}
+        {!loading && !error && !hasDocuments && (
+          <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-8">
+            <EmptyState
+              title="No documents ingested yet"
+              description="Get started by uploading your first document or drop files into a monitored incoming folder to start automatic OCR and classification."
+              action={
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    onClick={() => setIsUploadOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Upload File
+                  </button>
+                  <Link
+                    href="/processing"
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.04] px-4 py-2 text-xs font-medium text-white/80 hover:bg-white/[0.08] transition-colors"
+                  >
+                    <FolderSync className="h-4 w-4 text-indigo-400" />
+                    Monitored Folders
+                  </Link>
+                </div>
+              }
+            />
+          </div>
+        )}
+
+        {/* ── Analytics Content ───────────────────────────────────────── */}
+        {!loading && !error && hasDocuments && data && summary && (
           <>
-            {/* Stats grid */}
-            <section aria-label="Document statistics">
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+            {/* ── Section 1: Core Metrics Grid ── */}
+            <section aria-label="Pipeline metrics summary">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
                 <StatsCard
                   label="Total Documents"
                   value={summary.total}
-                  icon={<FileText className="h-5 w-5" />}
+                  icon={<FileText className="h-4 w-4" />}
                   colorClass="text-indigo-400"
-                  description="All repository records"
+                  description="In repository"
                 />
                 <StatsCard
                   label="Processed"
                   value={summary.processed}
-                  icon={<CheckCircle2 className="h-5 w-5" />}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
                   colorClass="text-emerald-400"
                   description="Successfully extracted"
                 />
                 <StatsCard
                   label="Review Needed"
                   value={summary.review_required}
-                  icon={<AlertTriangle className="h-5 w-5" />}
+                  icon={<AlertTriangle className="h-4 w-4" />}
                   colorClass="text-amber-400"
-                  description="Low confidence or schema gap"
+                  description="Flagged for manual check"
                 />
                 <StatsCard
                   label="Duplicates"
                   value={summary.duplicate}
-                  icon={<Copy className="h-5 w-5" />}
+                  icon={<Copy className="h-4 w-4" />}
                   colorClass="text-purple-400"
                   description="SHA-256 deduplicated"
                 />
                 <StatsCard
                   label="Pending"
                   value={summary.pending}
-                  icon={<Clock className="h-5 w-5" />}
+                  icon={<Clock className="h-4 w-4" />}
                   colorClass="text-yellow-400"
                   description="Awaiting processing"
                 />
                 <StatsCard
                   label="Failed"
                   value={summary.failed}
-                  icon={<XCircle className="h-5 w-5" />}
+                  icon={<XCircle className="h-4 w-4" />}
                   colorClass="text-red-400"
-                  description="Encountered errors"
+                  description="Pipeline errors"
+                />
+                <StatsCard
+                  label="Success Rate"
+                  value={`${summary.success_rate}%`}
+                  icon={<TrendingUp className="h-4 w-4" />}
+                  colorClass="text-teal-400"
+                  description="Completed ratio"
+                />
+                <StatsCard
+                  label="AI Confidence"
+                  value={`${summary.avg_confidence}%`}
+                  icon={<Brain className="h-4 w-4" />}
+                  colorClass="text-cyan-400"
+                  description="Average model score"
                 />
               </div>
             </section>
 
-            {/* Recent documents */}
+            {/* ── Section 2: Status Breakdown Segmented Bar ── */}
+            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-white/80 uppercase tracking-wider">
+                  Pipeline Status Distribution
+                </h3>
+                <span className="text-xs text-white/40">
+                  {summary.total} total files evaluated
+                </span>
+              </div>
+              <StatusBreakdownBar
+                data={data.status_distribution}
+                total={summary.total}
+              />
+            </div>
+
+            {/* ── Section 3: Document Type Analytics (2x2 Visualizations) ── */}
+            <section aria-label="Visual document analytics" className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Document Type & Performance Analytics
+                  </h2>
+                  <p className="text-xs text-white/40">
+                    Multidimensional breakdown of classifications, volume, outcomes, and timelines
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                {/* Visual 1: Donut Distribution */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-2">
+                    <div className="flex items-center gap-2">
+                      <PieChartIcon className="h-4 w-4 text-indigo-400" />
+                      <h3 className="text-sm font-medium text-white">
+                        Document Distribution by Type
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-white/30">Donut breakdown</span>
+                  </div>
+                  <TypeDistributionChart
+                    data={data.type_distribution}
+                    total={summary.total}
+                  />
+                </div>
+
+                {/* Visual 2: Category Volume Bar Chart */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-2">
+                    <div className="flex items-center gap-2">
+                      <BarChart3 className="h-4 w-4 text-indigo-400" />
+                      <h3 className="text-sm font-medium text-white">
+                        Document Count by Category
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-white/30">Category comparison</span>
+                  </div>
+                  <VolumeComparisonChart data={data.type_distribution} />
+                </div>
+
+                {/* Visual 3: Horizontal Stacked Bar - Outcomes by Type */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                      <h3 className="text-sm font-medium text-white">
+                        Processing Outcomes by Category
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-white/30">
+                      Processed vs Review vs Dupes
+                    </span>
+                  </div>
+                  <ProcessingHealthChart data={data.outcomes_by_type} />
+                </div>
+
+                {/* Visual 4: Ingestion & Completion Timeline Trend */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-2">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-teal-400" />
+                      <h3 className="text-sm font-medium text-white">
+                        Processing Activity Over Time
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-white/30">
+                      Daily volume trend
+                    </span>
+                  </div>
+                  <ProcessingTrendChart data={data.processing_trend} />
+                </div>
+              </div>
+            </section>
+
+            {/* ── Section 4: Recent Documents Activity ── */}
             <section
               className="rounded-xl border border-white/[0.08] bg-white/[0.02]"
               aria-label="Recent documents"
@@ -179,35 +351,33 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
                 <div>
                   <h2 className="text-sm font-semibold text-white">
-                    Recent Documents
+                    Recent Documents Activity
                   </h2>
                   <p className="text-xs text-white/30">
-                    Latest records ingested and processed by the pipeline
+                    Latest records ingested and classified by the pipeline
                   </p>
                 </div>
-                <button
-                  onClick={fetchData}
-                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-white/40 hover:bg-white/[0.05] hover:text-white/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
-                  title="Refresh"
+                <Link
+                  href="/documents"
+                  className="rounded-md px-3 py-1.5 text-xs text-indigo-400 hover:text-indigo-300 hover:bg-indigo-600/10 transition-colors"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Refresh
-                </button>
+                  View all documents &rarr;
+                </Link>
               </div>
               <div className="px-5 py-2">
-                <RecentDocuments documents={summary.recent} />
+                <RecentDocuments documents={data.recent_documents.slice(0, 6)} />
               </div>
             </section>
 
             {/* Active Pipeline Architecture Banner */}
-            <div className="rounded-lg border border-white/[0.06] bg-indigo-600/5 p-4">
-              <p className="text-xs text-white/50">
+            <div className="rounded-lg border border-white/[0.06] bg-indigo-600/5 p-4 flex items-center justify-between text-xs text-white/50">
+              <p>
                 <span className="font-semibold text-indigo-400">
-                  PARASITE Active Pipeline:
+                  PARASITE Active Architecture:
                 </span>{" "}
-                Phase 2 deterministic file validation, SHA-256 deduplication, and organized storage active.
-                Phase 3 text extraction, Tesseract OCR, and Ollama local LLM intelligence integration active.
+                80% deterministic automation (hashing, deduplication, schema validation, multi-folder monitoring) · 20% local AI (Tesseract OCR, Ollama LLM classification).
               </p>
+              <span className="text-white/30">All data from PostgreSQL</span>
             </div>
           </>
         )}
@@ -216,7 +386,7 @@ export default function DashboardPage() {
           isOpen={isUploadOpen}
           onClose={() => setIsUploadOpen(false)}
           onUploaded={() => {
-            fetchData();
+            fetchData(timeRange);
           }}
         />
       </div>
