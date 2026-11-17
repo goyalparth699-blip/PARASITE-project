@@ -35,7 +35,21 @@ async def lifespan(app: FastAPI):
             logger.info("Checked/seeded default viva demonstration user.")
     except Exception as exc:
         logger.warning("Startup demo seed check warning: %s", exc)
+
+    # Start filesystem watcher for any active registered folders
+    try:
+        from app.services import watcher_service
+        watcher_service.start_watcher()
+    except Exception as exc:
+        logger.warning("Startup watcher initialization warning: %s", exc)
+
     yield
+
+    try:
+        from app.services import watcher_service
+        watcher_service.stop_watcher()
+    except Exception as exc:
+        logger.warning("Shutdown watcher stop warning: %s", exc)
 
 
 # ── Application factory ────────────────────────────────────────────────────

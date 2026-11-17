@@ -93,11 +93,13 @@ class MultiFolderEventHandler(FileSystemEventHandler):
             finally:
                 db.close()
 
-            # Clean up the ingested file from watched staging directory
+            # Clean up only if the file is located within internal storage/incoming
             try:
-                os.remove(file_path)
+                storage_incoming = str((storage_service.get_storage_root() / "incoming").resolve())
+                if str(file_path.resolve()).startswith(storage_incoming):
+                    os.remove(file_path)
             except OSError as e:
-                logger.warning(f"Could not remove processed file {file_path}: {e}")
+                logger.warning(f"Could not remove processed staging file {file_path}: {e}")
 
         except Exception as e:
             logger.error(f"Error processing file {filename} in {self.folder_path}: {e}", exc_info=True)

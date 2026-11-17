@@ -45,21 +45,23 @@ def test_api_watched_folder_creation_normalizes_path():
     headers = {"Authorization": f"Bearer {token}"}
 
     # Test creating folder with single quotes and trailing space inside quotes
-    raw_input_path = "'/Users/parthgoyal/Documents/sample data '"
+    test_dir = f"/tmp/test_norm_dir_{uid}"
+    os.makedirs(test_dir, exist_ok=True)
+    raw_input_path = f"'{test_dir} '"
     create_resp = client.post(
         "/api/watched-folders",
         json={
             "name": "Normalized Sample Folder",
             "folder_path": raw_input_path,
-            "process_automatically": True,
+            "process_automatically": False,
         },
         headers=headers,
     )
     assert create_resp.status_code == 201
     folder_data = create_resp.json()
 
-    # Must be EXACTLY /Users/parthgoyal/Documents/sample data
-    expected_path = "/Users/parthgoyal/Documents/sample data"
+    # Must be EXACTLY clean absolute path
+    expected_path = test_dir
     assert folder_data["folder_path"] == expected_path
     assert not folder_data["folder_path"].startswith("'/")
     assert "backend" not in folder_data["folder_path"]
@@ -70,3 +72,7 @@ def test_api_watched_folder_creation_normalizes_path():
     assert db_folder is not None
     assert db_folder.folder_path == expected_path
     db.close()
+
+    # Clean up test dir
+    if os.path.exists(test_dir):
+        os.rmdir(test_dir)

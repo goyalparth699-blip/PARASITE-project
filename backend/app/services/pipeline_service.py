@@ -88,13 +88,15 @@ def process_uploaded_bytes(
     # 2. SHA-256 Hashing
     sha256_hash = storage_service.calculate_sha256(file_bytes)
 
-    # 3. Duplicate Detection
+    # 3. Duplicate Detection (scoped to current user's workspace)
     stmt = (
         select(Document)
         .where(Document.sha256_hash == sha256_hash)
         .where(Document.status.in_(["processed", "pending", "review_required"]))
-        .order_by(Document.created_at.asc())
     )
+    if user_id is not None:
+        stmt = stmt.where(Document.user_id == user_id)
+    stmt = stmt.order_by(Document.created_at.asc())
     existing = db.execute(stmt).scalars().first()
 
     # Create root storage directories if needed

@@ -39,6 +39,44 @@ def list_folders(
     return [WatchedFolderResponse.model_validate(f) for f in folders]
 
 
+def _execute_folder_scan(db: Session, folder, user_id: uuid.UUID) -> list[str]:
+    """Ingest and process all valid files currently sitting in a watched folder."""
+    folder_path = Path(folder.folder_path)
+    if not folder_path.exists():
+        return []
+
+    from app.services import storage_service
+    storage_incoming = str((storage_service.get_storage_root() / "incoming").resolve())
+
+    processed_files = []
+    for file_path in folder_path.iterdir():
+        if file_path.is_file() and not file_path.name.startswith("."):
+            try:
+                with open(file_path, "rb") as f:
+                    file_bytes = f.read()
+                if len(file_bytes) > 0:
+                    pipeline_service.process_uploaded_bytes(
+                        db=db,
+                        file_bytes=file_bytes,
+                        original_filename=file_path.name,
+                        user_id=user_id,
+                    )
+                    processed_files.append(file_path.name)
+                    # Only remove if inside internal staging drop directory
+                    if str(file_path.resolve()).startswith(storage_incoming):
+                        try:
+                            os.remove(file_path)
+                        except OSError:
+                            pass
+            except Exception as e:
+                db.rollback()
+
+    if processed_files:
+        folder_service.record_folder_activity(db, str(folder_path), count=len(processed_files))
+
+    return processed_files
+
+
 @router.post(
     "",
     response_model=WatchedFolderResponse,
@@ -52,9 +90,14 @@ def create_folder(
     current_user: User = Depends(get_current_user),
 ) -> WatchedFolderResponse:
     folder = folder_service.create_watched_folder(db, payload, user_id=current_user.id)
-    # Refresh watcher observer if watcher is active
-    if watcher_service.is_watcher_running():
-        watcher_service.start_watcher()
+    # Always ensure watcher is running and observing this folder
+    watcher_service.start_watcher()
+
+    # If folder is active and set to auto-process, immediately scan existing files in directory
+    if folder.process_automatically and folder.is_active:
+        _execute_folder_scan(db, folder, current_user.id)
+        db.refresh(folder)
+
     return WatchedFolderResponse.model_validate(folder)
 
 
@@ -88,8 +131,7 @@ def update_folder(
     folder = folder_service.update_watched_folder(
         db, folder_id, payload, user_id=current_user.id
     )
-    if watcher_service.is_watcher_running():
-        watcher_service.start_watcher()
+    watcher_service.start_watcher()
     return WatchedFolderResponse.model_validate(folder)
 
 
@@ -105,8 +147,7 @@ def delete_folder(
     current_user: User = Depends(get_current_user),
 ) -> None:
     folder_service.delete_watched_folder(db, folder_id, user_id=current_user.id)
-    if watcher_service.is_watcher_running():
-        watcher_service.start_watcher()
+    watcher_service.start_watcher()
 
 
 @router.post(
@@ -128,30 +169,7 @@ def scan_folder(
             detail=f"Directory '{folder.folder_path}' does not exist on disk.",
         )
 
-    processed_files = []
-    for file_path in folder_path.iterdir():
-        if file_path.is_file() and not file_path.name.startswith("."):
-            try:
-                with open(file_path, "rb") as f:
-                    file_bytes = f.read()
-                if len(file_bytes) > 0:
-                    doc, is_dup, _ = pipeline_service.process_uploaded_bytes(
-                        db=db,
-                        file_bytes=file_bytes,
-                        original_filename=file_path.name,
-                        user_id=current_user.id,
-                    )
-                    processed_files.append(file_path.name)
-                    if folder.move_processed:
-                        try:
-                            os.remove(file_path)
-                        except OSError:
-                            pass
-            except Exception as e:
-                pass
-
-    if processed_files:
-        folder_service.record_folder_activity(db, str(folder_path), count=len(processed_files))
+    processed_files = _execute_folder_scan(db, folder, current_user.id)
 
     return {
         "folder": folder.name,
