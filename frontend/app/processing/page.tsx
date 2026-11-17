@@ -226,10 +226,13 @@ export default function ProcessingPage() {
       };
       const created = await createWatchedFolder(payload);
       setFolders((prev) => [...prev, created]);
-      setSuccessNotice(`Added and started monitoring folder "${created.name}".`);
+      setSuccessNotice(`Added and started monitoring folder "${created.name}". Ingesting files...`);
       setIsAddModalOpen(false);
       setNewFolderName("");
       setNewFolderPath("");
+      // Refresh workspace data after brief delay to pick up initial file ingestion
+      setTimeout(() => fetchData(), 1500);
+      setTimeout(() => fetchData(), 5000);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Failed to add monitored folder."

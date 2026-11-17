@@ -5,16 +5,19 @@ Endpoints for managing monitored directories, starting/stopping observers,
 and triggering manual scans.
 """
 
+import logging
 import os
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models.user import User
 from app.api.auth_deps import get_current_user
+
+logger = logging.getLogger("parasite.watched_folders")
 from app.schemas.watched_folder import (
     WatchedFolderCreate,
     WatchedFolderResponse,
@@ -77,6 +80,18 @@ def _execute_folder_scan(db: Session, folder, user_id: uuid.UUID) -> list[str]:
     return processed_files
 
 
+def _background_folder_scan(folder_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Run initial folder scan in background so HTTP response returns immediately without timing out."""
+    db = SessionLocal()
+    try:
+        folder = folder_service.get_watched_folder_by_id(db, folder_id, user_id=user_id)
+        _execute_folder_scan(db, folder, user_id)
+    except Exception as exc:
+        logger.warning(f"Background folder scan error for folder {folder_id}: {exc}")
+    finally:
+        db.close()
+
+
 @router.post(
     "",
     response_model=WatchedFolderResponse,
@@ -86,6 +101,7 @@ def _execute_folder_scan(db: Session, folder, user_id: uuid.UUID) -> list[str]:
 )
 def create_folder(
     payload: WatchedFolderCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> WatchedFolderResponse:
@@ -93,10 +109,9 @@ def create_folder(
     # Always ensure watcher is running and observing this folder
     watcher_service.start_watcher()
 
-    # If folder is active and set to auto-process, immediately scan existing files in directory
+    # If folder is active and set to auto-process, immediately scan existing files in background
     if folder.process_automatically and folder.is_active:
-        _execute_folder_scan(db, folder, current_user.id)
-        db.refresh(folder)
+        background_tasks.add_task(_background_folder_scan, folder.id, current_user.id)
 
     return WatchedFolderResponse.model_validate(folder)
 

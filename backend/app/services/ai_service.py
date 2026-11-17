@@ -11,6 +11,7 @@ Includes deterministic regex/keyword fallback if Ollama is unreachable.
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -19,6 +20,8 @@ import httpx
 from app.core.config import settings
 
 logger = logging.getLogger("parasite.ai")
+
+_ollama_cooldown_until: float = 0.0
 
 SYSTEM_PROMPT = """You are the PARASITE Intelligent Document Automation AI Engine.
 Your task is to analyze document text, classify the document into exactly one category, and extract key structured fields.
@@ -173,6 +176,8 @@ def analyze_document_text(text: str) -> AIAnalysisResult:
     Perform AI classification and field extraction on document text.
     First tries the local Ollama LLM; falls back to deterministic rules on failure.
     """
+    global _ollama_cooldown_until
+
     if not text or not text.strip():
         return AIAnalysisResult(
             document_type="Other",
@@ -181,6 +186,10 @@ def analyze_document_text(text: str) -> AIAnalysisResult:
             fields={},
             source="rule_based_fallback",
         )
+
+    # If Ollama recently timed out, bypass to prevent long pipeline stalls
+    if time.time() < _ollama_cooldown_until:
+        return _deterministic_fallback(text)
 
     # Prepare truncated text snippet for LLM prompt (up to 4000 characters)
     snippet = text[:4000].strip()
@@ -209,7 +218,7 @@ def analyze_document_text(text: str) -> AIAnalysisResult:
         response = httpx.post(
             url,
             json=payload,
-            timeout=float(settings.ollama_timeout_seconds),
+            timeout=httpx.Timeout(timeout=10.0, connect=2.0),
         )
 
         if response.status_code == 200:
@@ -256,8 +265,9 @@ def analyze_document_text(text: str) -> AIAnalysisResult:
             return _deterministic_fallback(text)
 
     except (httpx.RequestError, httpx.TimeoutException) as req_err:
+        _ollama_cooldown_until = time.time() + 60.0
         logger.warning(
-            "Ollama connection error (%s). Falling back to rule-based extraction.",
+            "Ollama connection error (%s). Cooldown active for 60s; falling back to rule-based extraction.",
             req_err,
         )
         return _deterministic_fallback(text)
