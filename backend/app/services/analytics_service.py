@@ -6,6 +6,7 @@ from PostgreSQL for the Dashboard visualization suite.
 Supports time_range filtering ('today', '7d', '30d', 'all').
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
@@ -45,8 +46,9 @@ STATUS_COLORS = {
 def get_dashboard_analytics(
     db: Session,
     time_range: str = "all",
+    user_id: uuid.UUID | None = None,
 ) -> DashboardAnalyticsResponse:
-    """Calculate comprehensive dashboard analytics for the specified time range."""
+    """Calculate comprehensive dashboard analytics for the specified time range and user."""
     now = datetime.now(timezone.utc)
     since_date: datetime | None = None
 
@@ -61,6 +63,8 @@ def get_dashboard_analytics(
 
     # Base query for the time range
     query = select(Document)
+    if user_id is not None:
+        query = query.where(Document.user_id == user_id)
     if since_date is not None:
         query = query.where(Document.created_at >= since_date)
 
@@ -198,9 +202,10 @@ def get_dashboard_analytics(
     recent_query = (
         select(Document)
         .options(selectinload(Document.logs))
-        .order_by(Document.created_at.desc())
-        .limit(5)
     )
+    if user_id is not None:
+        recent_query = recent_query.where(Document.user_id == user_id)
+    recent_query = recent_query.order_by(Document.created_at.desc()).limit(5)
     recent_docs = list(db.execute(recent_query).scalars().all())
 
     return DashboardAnalyticsResponse(

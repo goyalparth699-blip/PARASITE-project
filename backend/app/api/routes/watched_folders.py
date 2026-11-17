@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.models.user import User
+from app.api.auth_deps import get_current_user
 from app.schemas.watched_folder import (
     WatchedFolderCreate,
     WatchedFolderResponse,
@@ -26,11 +28,14 @@ router = APIRouter(prefix="/watched-folders", tags=["Watched Folders"])
 @router.get(
     "",
     response_model=list[WatchedFolderResponse],
-    summary="List all monitored folders",
-    description="Returns all registered monitored folders and their operational statuses.",
+    summary="List all monitored folders for the current user",
+    description="Returns all registered monitored folders for the authenticated user.",
 )
-def list_folders(db: Session = Depends(get_db)) -> list[WatchedFolderResponse]:
-    folders = folder_service.list_watched_folders(db)
+def list_folders(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[WatchedFolderResponse]:
+    folders = folder_service.list_watched_folders(db, user_id=current_user.id)
     return [WatchedFolderResponse.model_validate(f) for f in folders]
 
 
@@ -39,16 +44,32 @@ def list_folders(db: Session = Depends(get_db)) -> list[WatchedFolderResponse]:
     response_model=WatchedFolderResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new watched folder",
-    description="Adds a new directory to the monitored list and activates monitoring if enabled.",
+    description="Adds a new directory to the user's monitored list and activates monitoring if enabled.",
 )
 def create_folder(
     payload: WatchedFolderCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> WatchedFolderResponse:
-    folder = folder_service.create_watched_folder(db, payload)
+    folder = folder_service.create_watched_folder(db, payload, user_id=current_user.id)
     # Refresh watcher observer if watcher is active
     if watcher_service.is_watcher_running():
         watcher_service.start_watcher()
+    return WatchedFolderResponse.model_validate(folder)
+
+
+@router.get(
+    "/{folder_id}",
+    response_model=WatchedFolderResponse,
+    summary="Get a monitored folder by ID",
+    description="Retrieves a single watched folder by UUID. Only accessible by the owner.",
+)
+def get_folder(
+    folder_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WatchedFolderResponse:
+    folder = folder_service.get_watched_folder_by_id(db, folder_id, user_id=current_user.id)
     return WatchedFolderResponse.model_validate(folder)
 
 
@@ -56,14 +77,17 @@ def create_folder(
     "/{folder_id}",
     response_model=WatchedFolderResponse,
     summary="Update watched folder settings",
-    description="Modifies processing preferences or toggles active monitoring for a folder.",
+    description="Modifies processing preferences or toggles active monitoring for a user folder.",
 )
 def update_folder(
     folder_id: uuid.UUID,
     payload: WatchedFolderUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> WatchedFolderResponse:
-    folder = folder_service.update_watched_folder(db, folder_id, payload)
+    folder = folder_service.update_watched_folder(
+        db, folder_id, payload, user_id=current_user.id
+    )
     if watcher_service.is_watcher_running():
         watcher_service.start_watcher()
     return WatchedFolderResponse.model_validate(folder)
@@ -73,13 +97,14 @@ def update_folder(
     "/{folder_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a watched folder",
-    description="Stops monitoring and deletes the watched folder registration.",
+    description="Stops monitoring and deletes the user's watched folder registration.",
 )
 def delete_folder(
     folder_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> None:
-    folder_service.delete_watched_folder(db, folder_id)
+    folder_service.delete_watched_folder(db, folder_id, user_id=current_user.id)
     if watcher_service.is_watcher_running():
         watcher_service.start_watcher()
 
@@ -87,13 +112,14 @@ def delete_folder(
 @router.post(
     "/{folder_id}/scan",
     summary="Scan watched folder immediately",
-    description="Manually triggers immediate ingestion of all files in this watched folder.",
+    description="Manually triggers immediate ingestion of all files in this watched folder for current user.",
 )
 def scan_folder(
     folder_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
-    folder = folder_service.get_watched_folder_by_id(db, folder_id)
+    folder = folder_service.get_watched_folder_by_id(db, folder_id, user_id=current_user.id)
     folder_path = Path(folder.folder_path)
 
     if not folder_path.exists():
@@ -113,6 +139,7 @@ def scan_folder(
                         db=db,
                         file_bytes=file_bytes,
                         original_filename=file_path.name,
+                        user_id=current_user.id,
                     )
                     processed_files.append(file_path.name)
                     if folder.move_processed:

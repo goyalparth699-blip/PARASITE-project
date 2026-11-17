@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.processing_log import ProcessingLog
+from app.models.document import Document
 
 
 def record_log(
@@ -43,11 +44,24 @@ def get_document_logs(db: Session, document_id: uuid.UUID) -> Sequence[Processin
     return db.execute(stmt).scalars().all()
 
 
-def get_recent_logs(db: Session, limit: int = 100) -> Sequence[ProcessingLog]:
-    """Retrieve recent processing logs across all documents ordered latest first."""
-    stmt = (
-        select(ProcessingLog)
-        .order_by(ProcessingLog.created_at.desc())
-        .limit(limit)
-    )
+def get_recent_logs(
+    db: Session,
+    limit: int = 100,
+    user_id: uuid.UUID | None = None,
+) -> Sequence[ProcessingLog]:
+    """Retrieve recent processing logs, scoped to user if provided, ordered latest first."""
+    if user_id is not None:
+        stmt = (
+            select(ProcessingLog)
+            .join(Document, ProcessingLog.document_id == Document.id)
+            .where(Document.user_id == user_id)
+            .order_by(ProcessingLog.created_at.desc())
+            .limit(limit)
+        )
+    else:
+        stmt = (
+            select(ProcessingLog)
+            .order_by(ProcessingLog.created_at.desc())
+            .limit(limit)
+        )
     return db.execute(stmt).scalars().all()

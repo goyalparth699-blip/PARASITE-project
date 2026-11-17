@@ -76,7 +76,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchData(timeRange);
-  }, [fetchData, timeRange]);
+  }, [fetchData, timeRange, user?.id]);
 
   const handleTimeRangeChange = (range: TimeRangeOption) => {
     setTimeRange(range);

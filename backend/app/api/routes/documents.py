@@ -186,6 +186,7 @@ def list_documents(
     skip: int = Query(default=0, ge=0, description="Number of records to skip."),
     limit: int = Query(default=100, ge=1, le=500, description="Maximum records to return."),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DocumentListResponse:
     if status and status not in VALID_STATUSES:
         raise HTTPException(
@@ -195,6 +196,7 @@ def list_documents(
 
     total, docs = document_service.list_documents(
         db,
+        user_id=current_user.id if current_user else None,
         status_filter=status,
         document_type_filter=document_type,
         file_type_filter=file_type,
@@ -222,8 +224,11 @@ def list_documents(
 def get_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DocumentResponse:
-    doc = document_service.get_document(db, document_id)
+    doc = document_service.get_document(
+        db, document_id, user_id=current_user.id if current_user else None
+    )
     return DocumentResponse.model_validate(doc)
 
 
@@ -237,7 +242,12 @@ def update_document(
     document_id: uuid.UUID,
     payload: DocumentUpdate,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DocumentResponse:
+    # Ensure ownership
+    document_service.get_document(
+        db, document_id, user_id=current_user.id if current_user else None
+    )
     doc = document_service.update_document(db, document_id, payload)
     return DocumentResponse.model_validate(doc)
 
@@ -251,9 +261,12 @@ def update_document(
 def get_document_logs(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> list[ProcessingLogResponse]:
-    # Ensure document exists first
-    document_service.get_document(db, document_id)
+    # Ensure document exists and user owns it
+    document_service.get_document(
+        db, document_id, user_id=current_user.id if current_user else None
+    )
     logs = log_service.get_document_logs(db, document_id)
     return [ProcessingLogResponse.model_validate(l) for l in logs]
 
@@ -261,14 +274,17 @@ def get_document_logs(
 @router.get(
     "/logs",
     response_model=list[ProcessingLogResponse],
-    summary="Get recent activity logs across all documents",
-    description="Returns the latest processing logs for the global activity log view.",
+    summary="Get recent activity logs across user documents",
+    description="Returns the latest processing logs for the activity log view.",
 )
 def get_recent_logs(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> list[ProcessingLogResponse]:
-    logs = log_service.get_recent_logs(db, limit=limit)
+    logs = log_service.get_recent_logs(
+        db, limit=limit, user_id=current_user.id if current_user else None
+    )
     return [ProcessingLogResponse.model_validate(l) for l in logs]
 
 

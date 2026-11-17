@@ -72,6 +72,7 @@ export interface WatcherStatus {
 
 export interface WatchedFolder {
   id: string;
+  user_id?: string | null;
   name: string;
   folder_path: string;
   is_active: boolean;

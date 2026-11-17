@@ -8,6 +8,7 @@ Supports multi-folder observers, stability checks, and automatic pipeline intake
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -26,9 +27,10 @@ _watched_paths: set[str] = set()
 class MultiFolderEventHandler(FileSystemEventHandler):
     """Handles file events for any configured watched folder."""
 
-    def __init__(self, folder_path: str):
+    def __init__(self, folder_path: str, user_id: Optional[uuid.UUID] = None):
         super().__init__()
         self.folder_path = folder_path
+        self.user_id = user_id
 
     def on_created(self, event: FileSystemEvent) -> None:
         if event.is_directory:
@@ -80,6 +82,7 @@ class MultiFolderEventHandler(FileSystemEventHandler):
                     db=db,
                     file_bytes=file_bytes,
                     original_filename=filename,
+                    user_id=self.user_id,
                 )
                 # Update folder metrics
                 folder_service.record_folder_activity(db, str(file_path.parent))
@@ -130,7 +133,7 @@ def start_watcher() -> bool:
             path_obj = Path(folder.folder_path)
             try:
                 path_obj.mkdir(parents=True, exist_ok=True)
-                handler = MultiFolderEventHandler(folder.folder_path)
+                handler = MultiFolderEventHandler(folder.folder_path, user_id=folder.user_id)
                 _observer.schedule(handler, str(path_obj), recursive=False)
                 _watched_paths.add(str(path_obj))
                 logger.info(f"Scheduled watcher for folder: {path_obj}")

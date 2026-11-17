@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.models.user import User
+from app.api.auth_deps import get_optional_current_user
 from app.schemas.analytics import DashboardAnalyticsResponse
 from app.services import analytics_service
 
@@ -26,5 +28,10 @@ def get_analytics(
         description="Time filter: 'today', '7d', '30d', or 'all'",
     ),
     db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> DashboardAnalyticsResponse:
-    return analytics_service.get_dashboard_analytics(db, time_range=time_range)
+    return analytics_service.get_dashboard_analytics(
+        db,
+        time_range=time_range,
+        user_id=current_user.id if current_user else None,
+    )

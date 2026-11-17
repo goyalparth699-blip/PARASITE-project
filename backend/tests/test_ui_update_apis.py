@@ -45,9 +45,25 @@ class TestAnalyticsAPI:
 
 
 class TestWatchedFoldersAPI:
+    def get_auth_headers(self):
+        uid = uuid.uuid4().hex[:8]
+        email = f"wf_tester_{uid}@parasite.local"
+        resp = client.post(
+            "/api/auth/register",
+            json={
+                "email": email,
+                "display_name": f"WF Tester {uid}",
+                "password": "password123",
+            },
+        )
+        assert resp.status_code == 201
+        token = resp.json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
     def test_list_and_create_watched_folder(self):
+        headers = self.get_auth_headers()
         # 1. List
-        list_resp = client.get("/api/watched-folders")
+        list_resp = client.get("/api/watched-folders", headers=headers)
         assert list_resp.status_code == 200
         initial_folders = list_resp.json()
         assert isinstance(initial_folders, list)
@@ -65,6 +81,7 @@ class TestWatchedFoldersAPI:
                 "detect_duplicates": True,
                 "require_review": True,
             },
+            headers=headers,
         )
         assert create_resp.status_code == 201
         folder = create_resp.json()
@@ -77,6 +94,7 @@ class TestWatchedFoldersAPI:
         patch_resp = client.patch(
             f"/api/watched-folders/{folder_id}",
             json={"is_active": False, "name": "Renamed Test Folder"},
+            headers=headers,
         )
         assert patch_resp.status_code == 200
         updated = patch_resp.json()
@@ -84,13 +102,13 @@ class TestWatchedFoldersAPI:
         assert updated["name"] == "Renamed Test Folder"
 
         # 4. Scan
-        scan_resp = client.post(f"/api/watched-folders/{folder_id}/scan")
+        scan_resp = client.post(f"/api/watched-folders/{folder_id}/scan", headers=headers)
         assert scan_resp.status_code == 200
         scan_data = scan_resp.json()
         assert "processed_count" in scan_data
 
         # 5. Delete
-        del_resp = client.delete(f"/api/watched-folders/{folder_id}")
+        del_resp = client.delete(f"/api/watched-folders/{folder_id}", headers=headers)
         assert del_resp.status_code == 204
 
         # Clean up directory

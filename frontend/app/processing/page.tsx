@@ -43,6 +43,7 @@ import {
   getRecentLogs,
   ApiError,
 } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { TopBar } from "@/components/layout/TopBar";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
@@ -54,6 +55,7 @@ import type {
 } from "@/types";
 
 export default function ProcessingPage() {
+  const { user } = useAuth();
   const [folders, setFolders] = useState<WatchedFolder[]>([]);
   const [logs, setLogs] = useState<ProcessingLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,7 +99,7 @@ export default function ProcessingPage() {
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, user?.id]);
 
   // Notice auto-dismiss
   useEffect(() => {

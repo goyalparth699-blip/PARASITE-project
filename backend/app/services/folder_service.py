@@ -20,47 +20,27 @@ from app.schemas.watched_folder import WatchedFolderCreate, WatchedFolderUpdate
 from app.services import storage_service
 
 
-def seed_default_folder(db: Session) -> WatchedFolder:
-    """Ensure at least the default incoming storage folder is present."""
-    root = storage_service.get_storage_root()
-    incoming_dir = str(root / "incoming")
-
-    stmt = select(WatchedFolder).where(WatchedFolder.folder_path == incoming_dir)
-    existing = db.execute(stmt).scalars().first()
-    if existing:
-        return existing
-
-    folder = WatchedFolder(
-        name="Default Incoming Folder",
-        folder_path=incoming_dir,
-        is_active=True,
-        process_automatically=True,
-        move_processed=True,
-        detect_duplicates=True,
-        run_ocr=True,
-        run_ai=True,
-        require_review=True,
-        status="active",
-    )
-    db.add(folder)
-    db.commit()
-    db.refresh(folder)
-    return folder
+def list_watched_folders(
+    db: Session,
+    user_id: uuid.UUID | None = None,
+) -> Sequence[WatchedFolder]:
+    """Retrieve watched folders for a specific user (or all if user_id is None)."""
+    stmt = select(WatchedFolder)
+    if user_id is not None:
+        stmt = stmt.where(WatchedFolder.user_id == user_id)
+    stmt = stmt.order_by(WatchedFolder.created_at.asc())
+    return list(db.execute(stmt).scalars().all())
 
 
-def list_watched_folders(db: Session) -> Sequence[WatchedFolder]:
-    """Retrieve all watched folders, seeding default if empty."""
-    stmt = select(WatchedFolder).order_by(WatchedFolder.created_at.asc())
-    folders = list(db.execute(stmt).scalars().all())
-    if not folders:
-        default_folder = seed_default_folder(db)
-        folders = [default_folder]
-    return folders
-
-
-def get_watched_folder_by_id(db: Session, folder_id: uuid.UUID) -> WatchedFolder:
-    """Retrieve a single watched folder by UUID."""
+def get_watched_folder_by_id(
+    db: Session,
+    folder_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+) -> WatchedFolder:
+    """Retrieve a single watched folder by UUID, verifying user ownership if supplied."""
     stmt = select(WatchedFolder).where(WatchedFolder.id == folder_id)
+    if user_id is not None:
+        stmt = stmt.where(WatchedFolder.user_id == user_id)
     folder = db.execute(stmt).scalars().first()
     if not folder:
         raise HTTPException(
@@ -70,14 +50,20 @@ def get_watched_folder_by_id(db: Session, folder_id: uuid.UUID) -> WatchedFolder
     return folder
 
 
-def create_watched_folder(db: Session, payload: WatchedFolderCreate) -> WatchedFolder:
-    """Add a new monitored folder."""
+def create_watched_folder(
+    db: Session,
+    payload: WatchedFolderCreate,
+    user_id: uuid.UUID | None = None,
+) -> WatchedFolder:
+    """Add a new monitored folder owned by the authenticated user."""
     # Expand user directory e.g. ~/Downloads
     raw_path = os.path.expanduser(payload.folder_path.strip())
     resolved_path = str(Path(raw_path).resolve())
 
-    # Check for duplicate path
+    # Check for duplicate path for this specific user
     stmt = select(WatchedFolder).where(WatchedFolder.folder_path == resolved_path)
+    if user_id is not None:
+        stmt = stmt.where(WatchedFolder.user_id == user_id)
     existing = db.execute(stmt).scalars().first()
     if existing:
         raise HTTPException(
@@ -95,6 +81,7 @@ def create_watched_folder(db: Session, payload: WatchedFolderCreate) -> WatchedF
         )
 
     folder = WatchedFolder(
+        user_id=user_id,
         name=payload.name.strip(),
         folder_path=resolved_path,
         is_active=payload.is_active,
@@ -116,9 +103,10 @@ def update_watched_folder(
     db: Session,
     folder_id: uuid.UUID,
     payload: WatchedFolderUpdate,
+    user_id: uuid.UUID | None = None,
 ) -> WatchedFolder:
     """Update options or toggle active status of a monitored folder."""
-    folder = get_watched_folder_by_id(db, folder_id)
+    folder = get_watched_folder_by_id(db, folder_id, user_id=user_id)
 
     updates = payload.model_dump(exclude_unset=True)
     for k, v in updates.items():
@@ -132,9 +120,13 @@ def update_watched_folder(
     return folder
 
 
-def delete_watched_folder(db: Session, folder_id: uuid.UUID) -> None:
+def delete_watched_folder(
+    db: Session,
+    folder_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+) -> None:
     """Delete a monitored folder configuration."""
-    folder = get_watched_folder_by_id(db, folder_id)
+    folder = get_watched_folder_by_id(db, folder_id, user_id=user_id)
     db.delete(folder)
     db.commit()
 

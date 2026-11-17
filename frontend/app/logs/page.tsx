@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { getRecentLogs, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { TopBar } from "@/components/layout/TopBar";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -26,6 +27,7 @@ import { formatDate } from "@/lib/utils";
 import type { ProcessingLog } from "@/types";
 
 export default function LogsPage() {
+  const { user } = useAuth();
   const [logs, setLogs] = useState<ProcessingLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export default function LogsPage() {
 
   useEffect(() => {
     fetchLogs();
-  }, [fetchLogs]);
+  }, [fetchLogs, user?.id]);
 
   // Derived filter list
   const filteredLogs = logs.filter((log) => {

@@ -48,7 +48,11 @@ def create_document(
     return doc
 
 
-def get_document(db: Session, document_id: uuid.UUID) -> Document:
+def get_document(
+    db: Session,
+    document_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+) -> Document:
     """Retrieve a single document by its UUID with logs loaded.
 
     Raises:
@@ -65,12 +69,18 @@ def get_document(db: Session, document_id: uuid.UUID) -> Document:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Document '{document_id}' not found.",
         )
+    if user_id is not None and doc.user_id is not None and doc.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found.",
+        )
     return doc
 
 
 def list_documents(
     db: Session,
     *,
+    user_id: uuid.UUID | None = None,
     status_filter: str | None = None,
     document_type_filter: str | None = None,
     file_type_filter: str | None = None,
@@ -85,6 +95,10 @@ def list_documents(
 ) -> tuple[int, list[Document]]:
     """Return a filtered, sorted, paginated list of documents with a total count."""
     base_query = select(Document)
+
+    # 0. User Ownership Filter
+    if user_id is not None:
+        base_query = base_query.where(Document.user_id == user_id)
 
     # 1. Status Filter
     if status_filter:

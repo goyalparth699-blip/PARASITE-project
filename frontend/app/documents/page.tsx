@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { listDocuments } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { TopBar } from "@/components/layout/TopBar";
 import { DocumentRow } from "@/components/documents/DocumentRow";
 import { DocumentCard } from "@/components/documents/DocumentCard";
@@ -83,6 +84,7 @@ const SORT_OPTIONS = [
 ];
 
 export default function DocumentsPage() {
+  const { user } = useAuth();
   const [documents, setDocuments] = useState<Document[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -162,6 +164,7 @@ export default function DocumentsPage() {
     dateRangeFilter,
     sortBy,
     sortOrder,
+    user?.id,
   ]);
 
   // Debounce API query updates
