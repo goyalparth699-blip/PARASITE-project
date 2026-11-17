@@ -54,6 +54,22 @@ import type {
   ProcessingLog,
 } from "@/types";
 
+function cleanEnteredPath(raw: string): string {
+  let cleaned = raw.trim();
+  while (
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('"') && cleaned.endsWith('"'))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^['"]+|['"]+$/g, "").trim();
+  cleaned = cleaned.replace(/\\ /g, " ");
+  if (cleaned.length > 1 && cleaned.endsWith("/")) {
+    cleaned = cleaned.replace(/\/+$/, "");
+  }
+  return cleaned;
+}
+
 export default function ProcessingPage() {
   const { user } = useAuth();
   const [folders, setFolders] = useState<WatchedFolder[]>([]);
@@ -189,8 +205,9 @@ export default function ProcessingPage() {
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFolderName.trim() || !newFolderPath.trim()) {
-      setFormError("Both folder name and directory path are required.");
+    const cleanedPath = cleanEnteredPath(newFolderPath);
+    if (!newFolderName.trim() || !cleanedPath) {
+      setFormError("Both folder name and a valid directory path are required.");
       return;
     }
 
@@ -199,7 +216,7 @@ export default function ProcessingPage() {
     try {
       const payload: WatchedFolderCreatePayload = {
         name: newFolderName.trim(),
-        folder_path: newFolderPath.trim(),
+        folder_path: cleanedPath,
         is_active: true,
         process_automatically: newAutoProcess,
         run_ocr: newRunOcr,

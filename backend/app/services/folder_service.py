@@ -50,15 +50,52 @@ def get_watched_folder_by_id(
     return folder
 
 
+def normalize_folder_path(raw_path: str) -> str:
+    """Safely clean, unquote, and normalize a folder path.
+
+    - Strips whitespace
+    - Strips surrounding quotes (single and double quotes)
+    - Unescapes shell spaces (e.g. sample\\ data -> sample data)
+    - Expands user home directory (e.g. ~/Documents)
+    - If path is absolute, normalizes without prepending current working directory
+    - If path is relative, resolves relative to backend root/storage directory
+    - Removes trailing slashes (preserves root '/')
+    """
+    if not raw_path:
+        return ""
+    cleaned = raw_path.strip()
+
+    # Iteratively strip enclosing quotes and trim inside
+    while (cleaned.startswith("'") and cleaned.endswith("'")) or (
+        cleaned.startswith('"') and cleaned.endswith('"')
+    ):
+        cleaned = cleaned[1:-1].strip()
+
+    cleaned = cleaned.strip("'\"").strip()
+    cleaned = cleaned.replace(r"\ ", " ")
+    cleaned = os.path.expanduser(cleaned)
+
+    path_obj = Path(cleaned)
+    if path_obj.is_absolute():
+        return os.path.normpath(str(path_obj))
+    else:
+        storage_root = storage_service.get_storage_root()
+        candidate = (storage_root.parent / cleaned).resolve()
+        return os.path.normpath(str(candidate))
+
+
 def create_watched_folder(
     db: Session,
     payload: WatchedFolderCreate,
     user_id: uuid.UUID | None = None,
 ) -> WatchedFolder:
     """Add a new monitored folder owned by the authenticated user."""
-    # Expand user directory e.g. ~/Downloads
-    raw_path = os.path.expanduser(payload.folder_path.strip())
-    resolved_path = str(Path(raw_path).resolve())
+    resolved_path = normalize_folder_path(payload.folder_path)
+    if not resolved_path:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A valid folder path must be provided.",
+        )
 
     # Check for duplicate path for this specific user
     stmt = select(WatchedFolder).where(WatchedFolder.folder_path == resolved_path)

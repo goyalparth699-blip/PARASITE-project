@@ -4,11 +4,28 @@ PARASITE Backend — Watched Folder Schemas
 Pydantic v2 schemas for monitored folders.
 """
 
+import os
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def sanitize_folder_path_string(val: str) -> str:
+    """Strip outer quotes, unescape spaces, and strip trailing whitespace/slashes."""
+    if not val:
+        return val
+    cleaned = val.strip()
+    # Iteratively strip enclosing quotes and trim inside
+    while (cleaned.startswith("'") and cleaned.endswith("'")) or (
+        cleaned.startswith('"') and cleaned.endswith('"')
+    ):
+        cleaned = cleaned[1:-1].strip()
+    cleaned = cleaned.strip("'\"").strip()
+    cleaned = cleaned.replace(r"\ ", " ")
+    return cleaned
 
 
 class WatchedFolderBase(BaseModel):
@@ -21,6 +38,13 @@ class WatchedFolderBase(BaseModel):
     run_ocr: bool = True
     run_ai: bool = True
     require_review: bool = True
+
+    @field_validator("folder_path", mode="before")
+    @classmethod
+    def clean_folder_path(cls, v: str) -> str:
+        if isinstance(v, str):
+            return sanitize_folder_path_string(v)
+        return v
 
 
 class WatchedFolderCreate(WatchedFolderBase):
