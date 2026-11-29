@@ -11,18 +11,45 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models.user import User
 from app.models.document import Document
-from app.services.user_service import get_user_by_email, DEMO_USER_EMAIL, DEMO_USER_PASSWORD
+from app.services.user_service import (
+    get_user_by_email,
+    seed_default_demo_user,
+    DEMO_USER_EMAIL,
+    DEMO_USER_PASSWORD,
+)
 
 
 client = TestClient(app)
 
 
+def _ensure_demo_user():
+    db = SessionLocal()
+    try:
+        seed_default_demo_user(db)
+    finally:
+        db.close()
+
+
 def test_seed_demo_user_endpoint():
-    """Verify the /api/auth/seed-demo endpoint creates or returns the demo user."""
-    resp = client.post("/api/auth/seed-demo")
+    """Verify /api/auth/seed-demo requires auth and succeeds when authenticated."""
+    _ensure_demo_user()
+    # Unauthenticated request must be rejected
+    unauth_resp = client.post("/api/auth/seed-demo")
+    assert unauth_resp.status_code == 401
+
+    login_resp = client.post(
+        "/api/auth/login",
+        json={"email": DEMO_USER_EMAIL, "password": DEMO_USER_PASSWORD},
+    )
+    token = login_resp.json()["access_token"]
+
+    resp = client.post(
+        "/api/auth/seed-demo",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert resp.status_code == 200
     data = resp.json()
     assert data["email"] == DEMO_USER_EMAIL
@@ -33,8 +60,7 @@ def test_seed_demo_user_endpoint():
 
 def test_login_demo_user_success():
     """Verify demo user can authenticate and obtain a valid JWT token."""
-    # Ensure demo user is seeded first
-    client.post("/api/auth/seed-demo")
+    _ensure_demo_user()
 
     resp = client.post(
         "/api/auth/login",
