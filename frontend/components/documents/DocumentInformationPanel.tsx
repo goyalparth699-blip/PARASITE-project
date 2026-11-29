@@ -16,7 +16,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -36,6 +37,7 @@ import {
   HardDrive,
   Info,
   Calendar,
+  Link2,
 } from "lucide-react";
 
 import {
@@ -46,9 +48,14 @@ import {
   getHumanStatus,
   getProcessingTimeline,
 } from "@/lib/document-presenter";
-import { approveDocument, retryDocument, ApiError } from "@/lib/api";
+import {
+  approveDocument,
+  retryDocument,
+  getDocumentRelationships,
+  ApiError,
+} from "@/lib/api";
 import { formatFileSize, formatDate } from "@/lib/utils";
-import type { Document, ProcessingLog } from "@/types";
+import type { Document, DocumentRelationship, ProcessingLog } from "@/types";
 
 interface DocumentInformationPanelProps {
   document: Document;
@@ -67,6 +74,21 @@ export function DocumentInformationPanel({
   const [copiedText, setCopiedText] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [relationships, setRelationships] = useState<DocumentRelationship[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getDocumentRelationships(doc.id)
+      .then((rels) => {
+        if (active) setRelationships(rels);
+      })
+      .catch(() => {
+        if (active) setRelationships([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doc.id]);
 
   const typeInfo = getHumanDocumentType(doc.document_type);
   const summary = getDocumentSummary(doc);
@@ -312,6 +334,36 @@ export function DocumentInformationPanel({
               ))}
             </ul>
           </div>
+
+          {/* Section: RELATED DOCUMENTS */}
+          {relationships.length > 0 && (
+            <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-indigo-400">
+                <Link2 className="h-3.5 w-3.5" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-white/40">
+                  Related Documents ({relationships.length})
+                </h3>
+              </div>
+              <div className="space-y-1.5">
+                {relationships.map((rel) =>
+                  rel.related_document ? (
+                    <Link
+                      key={rel.id}
+                      href={`/documents/${rel.related_document.id}`}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs transition-colors hover:border-indigo-500/40 hover:bg-white/[0.05]"
+                    >
+                      <span className="truncate font-medium text-white/85">
+                        {rel.related_document.original_filename}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
+                        {rel.relationship_type.replace(/_/g, " ")}
+                      </span>
+                    </Link>
+                  ) : null
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Section: TECHNICAL DETAILS (Collapsible) */}
           <div className="rounded-xl border border-white/[0.06] bg-white/[0.01]">

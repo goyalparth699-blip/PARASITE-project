@@ -14,22 +14,23 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Search,
-  Filter,
+  Sparkles,
   Upload,
-  ArrowUpDown,
   ArrowUp,
   ArrowDown,
   X,
   LayoutGrid,
   List,
   RefreshCw,
-  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
 } from "lucide-react";
 
-import { listDocuments } from "@/lib/api";
-import { useAuth } from "@/lib/auth-context";
+import { listDocuments, searchDocuments } from "@/lib/api";
 import { TopBar } from "@/components/layout/TopBar";
 import { DocumentRow } from "@/components/documents/DocumentRow";
 import { DocumentCard } from "@/components/documents/DocumentCard";
@@ -37,7 +38,9 @@ import { UploadModal } from "@/components/documents/UploadModal";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
-import type { Document, DocumentStatus } from "@/types";
+import type { Document, SearchResult } from "@/types";
+
+const PAGE_SIZE = 25;
 
 const STATUS_OPTIONS = [
   { value: "", label: "All Statuses" },
@@ -84,7 +87,6 @@ const SORT_OPTIONS = [
 ];
 
 export default function DocumentsPage() {
-  const { user } = useAuth();
   const [documents, setDocuments] = useState<Document[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -93,6 +95,9 @@ export default function DocumentsPage() {
 
   // View state: table vs cards
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+  const [searchMode, setSearchMode] = useState<"keyword" | "semantic">("keyword");
+  const [semanticResults, setSemanticResults] = useState<SearchResult[]>([]);
+  const [page, setPage] = useState(0);
 
   // Filter states
   const [search, setSearch] = useState("");
@@ -127,26 +132,35 @@ export default function DocumentsPage() {
     setReviewOnly(false);
     setSortBy("created_at");
     setSortOrder("desc");
+    setPage(0);
   };
 
   const fetchDocuments = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await listDocuments({
-        search: search.trim() || undefined,
-        status: statusFilter || undefined,
-        document_type: typeFilter || undefined,
-        file_type: fileTypeFilter || undefined,
-        is_duplicate: duplicatesOnly ? true : undefined,
-        review_required: reviewOnly ? true : undefined,
-        date_range: dateRangeFilter || undefined,
-        sort_by: sortBy,
-        sort_order: sortOrder,
-        limit: 250,
-      });
-      setDocuments(result.items);
-      setTotal(result.total);
+      if (searchMode === "semantic" && search.trim().length > 0) {
+        const hits = await searchDocuments(search.trim(), 25);
+        setSemanticResults(hits);
+        setTotal(hits.length);
+      } else {
+        setSemanticResults([]);
+        const result = await listDocuments({
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+          document_type: typeFilter || undefined,
+          file_type: fileTypeFilter || undefined,
+          is_duplicate: duplicatesOnly ? true : undefined,
+          review_required: reviewOnly ? true : undefined,
+          date_range: dateRangeFilter || undefined,
+          sort_by: sortBy,
+          sort_order: sortOrder,
+          skip: page * PAGE_SIZE,
+          limit: PAGE_SIZE,
+        });
+        setDocuments(result.items);
+        setTotal(result.total);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to fetch documents."
@@ -156,6 +170,7 @@ export default function DocumentsPage() {
     }
   }, [
     search,
+    searchMode,
     statusFilter,
     typeFilter,
     fileTypeFilter,
@@ -164,7 +179,7 @@ export default function DocumentsPage() {
     dateRangeFilter,
     sortBy,
     sortOrder,
-    user?.id,
+    page,
   ]);
 
   // Debounce API query updates
@@ -185,20 +200,68 @@ export default function DocumentsPage() {
         <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 space-y-3">
           {/* Row 1: Search & Primary Action */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center justify-between">
-            {/* Search Input */}
-            <div className="relative flex-1 max-w-xl">
-              <Search
-                className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                placeholder="Search by filename, category, or document ID…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-lg border border-white/[0.08] bg-white/[0.04] pl-10 pr-4 py-2 text-sm text-white placeholder-white/30 focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 transition-colors"
-                aria-label="Search documents"
-              />
+            {/* Search Input + Semantic Toggle */}
+            <div className="flex flex-1 max-w-2xl items-center gap-2">
+              <div className="relative flex-1">
+                {searchMode === "semantic" ? (
+                  <Sparkles
+                    className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Search
+                    className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40"
+                    aria-hidden="true"
+                  />
+                )}
+                <input
+                  type="search"
+                  placeholder={
+                    searchMode === "semantic"
+                      ? "Semantic AI search by meaning, topic, or question…"
+                      : "Search by filename, category, or document ID…"
+                  }
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(0);
+                  }}
+                  className="w-full rounded-lg border border-white/[0.08] bg-white/[0.04] pl-10 pr-4 py-2 text-sm text-white placeholder-white/30 focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/30 transition-colors"
+                  aria-label="Search documents"
+                />
+              </div>
+              <div className="flex items-center rounded-lg border border-white/[0.08] bg-white/[0.03] p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMode("keyword");
+                    setPage(0);
+                  }}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    searchMode === "keyword"
+                      ? "bg-indigo-600 text-white"
+                      : "text-white/50 hover:text-white"
+                  }`}
+                >
+                  Keyword
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMode("semantic");
+                    setPage(0);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    searchMode === "semantic"
+                      ? "bg-indigo-600 text-white"
+                      : "text-white/50 hover:text-white"
+                  }`}
+                  title="Search by vector similarity (pgvector + Ollama embeddings)"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Semantic</span>
+                </button>
+              </div>
             </div>
 
             {/* View Mode & Upload */}
@@ -383,8 +446,8 @@ export default function DocumentsPage() {
 
               {search && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 text-xs text-indigo-300">
-                  Search: "{search}"
-                  <button onClick={() => setSearch("")} className="hover:text-white">
+                  Search: &quot;{search}&quot;
+                  <button onClick={() => { setSearch(""); setPage(0); }} className="hover:text-white">
                     <X className="h-3 w-3" />
                   </button>
                 </span>
@@ -471,8 +534,56 @@ export default function DocumentsPage() {
           />
         )}
 
+        {/* ── Semantic Search Results View ───────────────────────────── */}
+        {!loading && !error && searchMode === "semantic" && search.trim().length > 0 && (
+          semanticResults.length === 0 ? (
+            <EmptyState
+              title="No semantic matches found"
+              description="Try rephrasing your concept query or switch back to Keyword search."
+              action={
+                <button
+                  onClick={clearAllFilters}
+                  className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-4 py-2 text-xs font-medium text-white hover:bg-white/[0.1] transition-colors"
+                >
+                  Clear Search
+                </button>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {semanticResults.map((hit) => (
+                <Link
+                  key={hit.document_id}
+                  href={`/documents/${hit.document_id}`}
+                  className="block rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 transition-colors hover:border-indigo-500/40 hover:bg-white/[0.04]"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="h-4 w-4 text-indigo-400 shrink-0" />
+                      <span className="truncate text-sm font-medium text-white">
+                        {hit.original_filename}
+                      </span>
+                      {hit.document_type && (
+                        <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-white/60">
+                          {hit.document_type}
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
+                      {Math.round(hit.similarity_score * 100)}% match
+                    </span>
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-xs text-white/60 leading-relaxed">
+                    {hit.excerpt}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          )
+        )}
+
         {/* ── Empty ─────────────────────────────────────────────────── */}
-        {!loading && !error && documents.length === 0 && (
+        {!loading && !error && !(searchMode === "semantic" && search.trim().length > 0) && documents.length === 0 && (
           <EmptyState
             title={hasActiveFilters ? "No matching documents found" : "No documents yet"}
             description={
@@ -502,7 +613,7 @@ export default function DocumentsPage() {
         )}
 
         {/* ── Documents Content ─────────────────────────────────────── */}
-        {!loading && !error && documents.length > 0 && (
+        {!loading && !error && !(searchMode === "semantic" && search.trim().length > 0) && documents.length > 0 && (
           <>
             {viewMode === "table" ? (
               <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.02]">
@@ -567,6 +678,37 @@ export default function DocumentsPage() {
                 {documents.map((doc) => (
                   <DocumentCard key={doc.id} document={doc} />
                 ))}
+              </div>
+            )}
+
+            {/* Pagination Bar */}
+            {total > PAGE_SIZE && (
+              <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-4 py-3 text-xs text-white/60">
+                <span>
+                  Page <span className="font-semibold text-white">{page + 1}</span> of{" "}
+                  <span className="font-semibold text-white">{Math.max(1, Math.ceil(total / PAGE_SIZE))}</span>{" "}
+                  ({total} total)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page === 0}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white/70 hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={(page + 1) * PAGE_SIZE >= total}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-white/70 hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             )}
           </>

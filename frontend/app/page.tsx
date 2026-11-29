@@ -29,9 +29,12 @@ import {
   PieChart as PieChartIcon,
   BarChart3,
   Calendar,
+  Sparkles,
+  Lightbulb,
+  Building2,
 } from "lucide-react";
 
-import { getAnalytics } from "@/lib/api";
+import { getAnalytics, getAIInsights } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { TopBar } from "@/components/layout/TopBar";
 import { StatsCard } from "@/components/documents/StatsCard";
@@ -45,13 +48,14 @@ import { VolumeComparisonChart } from "@/components/dashboard/VolumeComparisonCh
 import { ProcessingHealthChart } from "@/components/dashboard/ProcessingHealthChart";
 import { ProcessingTrendChart } from "@/components/dashboard/ProcessingTrendChart";
 import { StatusBreakdownBar } from "@/components/dashboard/StatusBreakdownBar";
-import type { DashboardAnalyticsResponse } from "@/types";
+import type { AIInsights, DashboardAnalyticsResponse } from "@/types";
 
 type TimeRangeOption = "today" | "7d" | "30d" | "all";
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardAnalyticsResponse | null>(null);
+  const [insights, setInsights] = useState<AIInsights | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +65,12 @@ export default function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await getAnalytics(range);
+      const [result, insightsResult] = await Promise.all([
+        getAnalytics(range),
+        getAIInsights().catch(() => null),
+      ]);
       setData(result);
+      setInsights(insightsResult);
     } catch (err) {
       setError(
         err instanceof Error
@@ -363,7 +371,92 @@ export default function DashboardPage() {
               </div>
             </section>
 
-            {/* ── Section 4: Recent Documents Activity ── */}
+            {/* ── Section 4: AI Intelligence Insights ── */}
+            {insights && (
+              <section aria-label="AI Intelligence Insights" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                {/* Recommendations Card */}
+                <div className="lg:col-span-2 rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-indigo-400" />
+                      <h3 className="text-sm font-semibold text-white">
+                        AI Pipeline Insights &amp; Recommendations
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-white/40">
+                      AI vs Rule: {insights.ai_vs_rule_ratio?.ai_percentage ?? 0}% AI · Duplicate rate: {insights.duplicate_rate}%
+                    </span>
+                  </div>
+                  <ul className="space-y-2">
+                    {insights.recommendations.map((rec, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2 text-xs text-white/80"
+                      >
+                        <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" />
+                        <span>{rec}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Top Vendors & Confidence Card */}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4 text-cyan-400" />
+                      <h3 className="text-sm font-semibold text-white">
+                        Top Entities &amp; Confidence
+                      </h3>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+                      <p className="text-[10px] text-white/40">Avg</p>
+                      <p className="text-sm font-semibold text-white">
+                        {Math.round((insights.confidence_stats?.avg ?? 0) * 100)}%
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+                      <p className="text-[10px] text-white/40">Min</p>
+                      <p className="text-sm font-semibold text-amber-300">
+                        {Math.round((insights.confidence_stats?.min ?? 0) * 100)}%
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+                      <p className="text-[10px] text-white/40">Max</p>
+                      <p className="text-sm font-semibold text-emerald-300">
+                        {Math.round((insights.confidence_stats?.max ?? 0) * 100)}%
+                      </p>
+                    </div>
+                  </div>
+                  {insights.top_vendors && insights.top_vendors.length > 0 ? (
+                    <div className="space-y-1.5 pt-1">
+                      <p className="text-[11px] font-medium text-white/40 uppercase tracking-wider">
+                        Top Vendors
+                      </p>
+                      {insights.top_vendors.slice(0, 4).map((v) => (
+                        <div
+                          key={v.vendor_name}
+                          className="flex items-center justify-between text-xs text-white/70"
+                        >
+                          <span className="truncate pr-2">{v.vendor_name}</span>
+                          <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
+                            {v.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-white/40">
+                      Upload invoices to track vendor concentrations.
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* ── Section 5: Recent Documents Activity ── */}
             <section
               className="rounded-xl border border-white/[0.08] bg-white/[0.02]"
               aria-label="Recent documents"

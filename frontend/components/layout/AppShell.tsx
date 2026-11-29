@@ -7,9 +7,9 @@
  * responsive sidebar and top shell for all authenticated pages.
  */
 
-import React, { Suspense, useEffect } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Zap } from "lucide-react";
+import { Menu, X, Zap } from "lucide-react";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { Sidebar } from "@/components/layout/Sidebar";
 
@@ -17,6 +17,11 @@ function AuthGuardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isInitialized, loading } = useAuth();
+  const [openedAtPath, setOpenedAtPath] = useState<string | null>(null);
+  const mobileMenuOpen = openedAtPath === pathname;
+  const setMobileMenuOpen = (open: boolean) => {
+    setOpenedAtPath(open ? pathname : null);
+  };
 
   const isLoginPage = pathname === "/login";
 
@@ -51,11 +56,53 @@ function AuthGuardShell({ children }: { children: React.ReactNode }) {
 
   // Authenticated application shell
   return (
-    <div className="flex h-screen overflow-hidden">
-      <Sidebar />
-      <main className="flex-1 overflow-y-auto" id="main-content">
-        {children}
-      </main>
+    <div className="flex h-screen overflow-hidden bg-[#0a0a0c]">
+      {/* Desktop persistent sidebar */}
+      <div className="hidden lg:flex lg:shrink-0">
+        <Sidebar />
+      </div>
+
+      {/* Mobile slide-over sidebar drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 flex h-full">
+            <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close navigation menu"
+              className="ml-2 mt-3 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#0d0d0f] text-white/70 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+        {/* Mobile header bar */}
+        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#0d0d0f] px-4 py-2.5 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-white/80 hover:bg-white/[0.06]"
+          >
+            <Menu className="h-4 w-4 text-indigo-400" />
+            <span>Menu</span>
+          </button>
+          <span className="text-xs font-bold tracking-widest text-white">PARASITE</span>
+          <span className="text-[10px] text-emerald-400 font-medium">Phase 5</span>
+        </div>
+
+        <main className="flex-1 overflow-y-auto" id="main-content">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

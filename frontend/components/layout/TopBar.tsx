@@ -8,9 +8,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { LogOut, User as UserIcon } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { getHealth } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 
 interface TopBarProps {
   title: string;
@@ -60,6 +61,9 @@ export function TopBar({ title, subtitle }: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-3">
+        {/* Notifications */}
+        {user && <NotificationBell />}
+
         {/* Backend health status indicator */}
         <div className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
           <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />

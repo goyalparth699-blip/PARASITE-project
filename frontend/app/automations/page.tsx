@@ -1,7 +1,7 @@
 /**
  * PARASITE — Automations Redirect
  * =================================
- * Redirects legacy /automations URL to the redesigned /processing workspace.
+ * Redirects legacy /automations URL to the new /workflows page.
  */
 
 "use client";
@@ -14,12 +14,12 @@ export default function AutomationsRedirect() {
   const router = useRouter();
 
   useEffect(() => {
-    router.replace("/processing");
+    router.replace("/workflows");
   }, [router]);
 
   return (
     <div className="flex h-screen items-center justify-center">
-      <LoadingSpinner label="Redirecting to Processing Workspace…" />
+      <LoadingSpinner label="Redirecting to Workflows…" />
     </div>
   );
 }

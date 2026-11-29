@@ -274,3 +274,130 @@ export interface ChangePasswordPayload {
 export interface UpdateProfilePayload {
   display_name: string;
 }
+
+// ── Chat / Assistant ────────────────────────────────────────────────────────
+
+export interface ChatConversation {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages?: ChatMessage[];
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  document_references?: DocumentReference[] | null;
+  model_used?: string | null;
+  created_at: string;
+}
+
+export interface DocumentReference {
+  document_id: string;
+  filename: string;
+  excerpt: string;
+  similarity?: number;
+  score?: number;
+  chunk_index?: number;
+  page?: number;
+}
+
+// ── Notifications ───────────────────────────────────────────────────────────
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  notification_type: string;
+  title: string;
+  message: string;
+  document_id?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+// ── Document Comparison ─────────────────────────────────────────────────────
+
+export interface DocumentComparisonResult {
+  id: string;
+  document_a_id: string;
+  document_b_id: string;
+  result: {
+    field_diffs: Record<string, {a: unknown; b: unknown}>;
+    similarity_score: number;
+    summary: string;
+  };
+  model_used?: string | null;
+  created_at: string;
+}
+
+// ── Workflows ───────────────────────────────────────────────────────────────
+
+export interface WorkflowDef {
+  id: string;
+  user_id: string;
+  name: string;
+  description?: string | null;
+  conditions: Record<string, unknown>;
+  actions: Record<string, unknown>;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// ── Semantic Search ─────────────────────────────────────────────────────────
+
+export interface SearchResult {
+  document_id: string;
+  original_filename: string;
+  document_type?: string | null;
+  excerpt: string;
+  similarity_score: number;
+}
+
+// ── AI Insights ─────────────────────────────────────────────────────────────
+
+export interface AIInsights {
+  total_documents: number;
+  processing_trends: Array<{
+    week: string;
+    start_date?: string;
+    end_date?: string;
+    count: number;
+  }>;
+  type_breakdown: Record<string, number>;
+  confidence_stats: { avg: number; min: number; max: number };
+  top_vendors: Array<{ vendor_name: string; count: number }>;
+  duplicate_rate: number;
+  ai_vs_rule_ratio: {
+    ai: number;
+    rule_based: number;
+    unknown: number;
+    ai_percentage: number;
+    rule_percentage: number;
+    ratio: number;
+  };
+  recommendations: string[];
+}
+
+// ── Document Relationship ───────────────────────────────────────────────────
+
+export interface DocumentRelationship {
+  id: string;
+  document_a_id: string;
+  document_b_id: string;
+  relationship_type: string;
+  confidence?: number | null;
+  related_document?: {
+    id: string;
+    original_filename: string;
+    document_type?: string | null;
+    status?: string | null;
+    confidence_score?: number | null;
+    created_at?: string | null;
+  } | null;
+  created_at: string;
+}

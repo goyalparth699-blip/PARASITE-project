@@ -27,7 +27,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { setStoredToken, getCurrentUser } from "@/lib/api";
+import { setStoredToken, getCurrentUser, getOAuthProviders } from "@/lib/api";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -47,14 +47,36 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<{ google: boolean; apple: boolean }>({
+    google: true,
+    apple: false,
+  });
 
-  // Handle OAuth callback redirect — token is passed as query param
   useEffect(() => {
-    const oauthToken = searchParams.get("oauth_token");
-    const oauthProvider = searchParams.get("oauth_provider");
+    getOAuthProviders()
+      .then((res) => setOauthProviders(res))
+      .catch(() => {
+        // Keep defaults if backend unreachable
+      });
+  }, []);
+
+  // Handle OAuth callback redirect — token is passed via URL fragment (or query fallback)
+  useEffect(() => {
+    const hashRaw =
+      typeof window !== "undefined" && window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : "";
+    const hashParams = new URLSearchParams(hashRaw);
+    const oauthToken =
+      hashParams.get("oauth_token") ?? searchParams.get("oauth_token");
+    const oauthProvider =
+      hashParams.get("oauth_provider") ?? searchParams.get("oauth_provider");
 
     if (oauthToken) {
       setOauthLoading(true);
+      if (typeof window !== "undefined" && window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
       // Store the token and fetch user profile
       setStoredToken(oauthToken);
       getCurrentUser()
@@ -62,7 +84,7 @@ export default function LoginPage() {
           // Force full page reload to pick up new auth state
           window.location.href = "/";
         })
-        .catch((err) => {
+        .catch(() => {
           setStoredToken(null);
           setError(
             `${oauthProvider ? oauthProvider.charAt(0).toUpperCase() + oauthProvider.slice(1) : "OAuth"} sign-in failed. Please try again.`
@@ -221,7 +243,13 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              className="flex w-full items-center justify-center gap-3 rounded-lg border border-white/[0.1] bg-white/[0.04] py-2.5 text-sm font-medium text-white/90 transition-all hover:bg-white/[0.08] active:scale-[0.99]"
+              disabled={!oauthProviders.google}
+              title={
+                oauthProviders.google
+                  ? "Sign in with Google"
+                  : "Google OAuth credentials not configured"
+              }
+              className="flex w-full items-center justify-center gap-3 rounded-lg border border-white/[0.1] bg-white/[0.04] py-2.5 text-sm font-medium text-white/90 transition-all hover:bg-white/[0.08] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24">
                 <path
@@ -247,12 +275,22 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={handleAppleSignIn}
-              className="flex w-full items-center justify-center gap-3 rounded-lg border border-white/[0.1] bg-white/[0.04] py-2.5 text-sm font-medium text-white/90 transition-all hover:bg-white/[0.08] active:scale-[0.99]"
+              disabled={!oauthProviders.apple}
+              title={
+                oauthProviders.apple
+                  ? "Sign in with Apple"
+                  : "Requires Apple Developer credentials & HTTPS callback domain"
+              }
+              className="flex w-full items-center justify-center gap-3 rounded-lg border border-white/[0.1] bg-white/[0.04] py-2.5 text-sm font-medium text-white/90 transition-all hover:bg-white/[0.08] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
               </svg>
-              <span>Continue with Apple</span>
+              <span>
+                {oauthProviders.apple
+                  ? "Continue with Apple"
+                  : "Apple Sign In (Developer Config Required)"}
+              </span>
             </button>
           </div>
 

@@ -11,16 +11,23 @@
  */
 
 import type {
+  AIInsights,
   ChangePasswordPayload,
+  ChatConversation,
+  ChatMessage,
   CreateDocumentPayload,
   DashboardAnalyticsResponse,
   Document,
+  DocumentComparisonResult,
   DocumentListResponse,
+  DocumentRelationship,
   DocumentUploadResponse,
   FolderScanResponse,
   LoginPayload,
+  Notification,
   ProcessingLog,
   RegisterPayload,
+  SearchResult,
   TokenResponse,
   UpdateDocumentPayload,
   UpdateProfilePayload,
@@ -30,6 +37,7 @@ import type {
   WatchedFolderCreatePayload,
   WatchedFolderUpdatePayload,
   WatcherStatus,
+  WorkflowDef,
 } from "@/types";
 
 // ── Configuration ────────────────────────────────────────────────────────────
@@ -415,8 +423,161 @@ export async function changePassword(payload: ChangePasswordPayload): Promise<{ 
   });
 }
 
+export async function getOAuthProviders(): Promise<{
+  google: boolean;
+  apple: boolean;
+}> {
+  return apiFetch<{ google: boolean; apple: boolean }>(
+    "/api/auth/oauth/providers"
+  );
+}
+
 export async function seedDemoUser(): Promise<User> {
   return apiFetch<User>("/api/auth/seed-demo", {
     method: "POST",
   });
+}
+
+// ── Semantic Search (Phase IV/V) ────────────────────────────────────────────
+
+export async function searchDocuments(
+  q: string,
+  limit?: number
+): Promise<SearchResult[]> {
+  const query = new URLSearchParams({ q });
+  if (limit !== undefined) {
+    query.set("limit", String(limit));
+  }
+  return apiFetch<SearchResult[]>(`/api/search?${query.toString()}`);
+}
+
+// ── Chat / Assistant (Phase IV/V) ───────────────────────────────────────────
+
+export async function getChatConversations(): Promise<ChatConversation[]> {
+  return apiFetch<ChatConversation[]>("/api/chat/conversations");
+}
+
+export async function createChatConversation(
+  title?: string
+): Promise<ChatConversation> {
+  return apiFetch<ChatConversation>("/api/chat/conversations", {
+    method: "POST",
+    ...(title !== undefined ? { body: JSON.stringify({ title }) } : {}),
+  });
+}
+
+export async function getChatConversation(id: string): Promise<ChatConversation> {
+  return apiFetch<ChatConversation>(`/api/chat/conversations/${id}`);
+}
+
+export async function deleteChatConversation(id: string): Promise<void> {
+  return apiFetch<void>(`/api/chat/conversations/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function sendChatMessage(
+  convId: string,
+  message: string
+): Promise<ChatMessage> {
+  return apiFetch<ChatMessage>(`/api/chat/conversations/${convId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}
+
+// ── Notifications (Phase IV/V) ──────────────────────────────────────────────
+
+export async function getNotifications(
+  unreadOnly?: boolean
+): Promise<Notification[]> {
+  const query = new URLSearchParams();
+  if (unreadOnly !== undefined) {
+    query.set("unread_only", String(unreadOnly));
+  }
+  const qs = query.toString();
+  return apiFetch<Notification[]>(`/api/notifications${qs ? `?${qs}` : ""}`);
+}
+
+export async function getUnreadNotificationCount(): Promise<{ count: number }> {
+  return apiFetch<{ count: number }>("/api/notifications/count");
+}
+
+export async function markNotificationRead(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`/api/notifications/${id}/read`, {
+    method: "POST",
+  });
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  return apiFetch<void>("/api/notifications/read-all", {
+    method: "POST",
+  });
+}
+
+// ── Document Comparison (Phase IV/V) ────────────────────────────────────────
+
+export async function compareDocuments(
+  a: string,
+  b: string
+): Promise<DocumentComparisonResult> {
+  return apiFetch<DocumentComparisonResult>("/api/comparisons", {
+    method: "POST",
+    body: JSON.stringify({ document_a_id: a, document_b_id: b }),
+  });
+}
+
+export async function getComparisons(): Promise<DocumentComparisonResult[]> {
+  return apiFetch<DocumentComparisonResult[]>("/api/comparisons");
+}
+
+// ── Workflows (Phase IV/V) ──────────────────────────────────────────────────
+
+export async function getWorkflows(): Promise<WorkflowDef[]> {
+  return apiFetch<WorkflowDef[]>("/api/workflows");
+}
+
+export async function createWorkflow(payload: {
+  name: string;
+  description?: string | null;
+  conditions: Record<string, unknown>;
+  actions: Record<string, unknown>;
+  is_active?: boolean;
+}): Promise<WorkflowDef> {
+  return apiFetch<WorkflowDef>("/api/workflows", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateWorkflow(
+  id: string,
+  payload: Partial<WorkflowDef>
+): Promise<WorkflowDef> {
+  return apiFetch<WorkflowDef>(`/api/workflows/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteWorkflow(id: string): Promise<void> {
+  return apiFetch<void>(`/api/workflows/${id}`, {
+    method: "DELETE",
+  });
+}
+
+// ── AI Insights (Phase IV/V) ────────────────────────────────────────────────
+
+export async function getAIInsights(): Promise<AIInsights> {
+  return apiFetch<AIInsights>("/api/insights");
+}
+
+// ── Document Relationships (Phase IV/V) ─────────────────────────────────────
+
+export async function getDocumentRelationships(
+  docId: string
+): Promise<DocumentRelationship[]> {
+  return apiFetch<DocumentRelationship[]>(
+    `/api/documents/${docId}/relationships`
+  );
 }

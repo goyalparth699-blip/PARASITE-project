@@ -12,7 +12,10 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   FileText,
+  MessageSquare,
+  GitCompareArrows,
   FolderSync,
+  Workflow,
   Activity,
   Settings,
   Zap,
@@ -30,12 +33,19 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard },
   { label: "Documents", href: "/documents", icon: FileText },
+  { label: "Assistant", href: "/assistant", icon: MessageSquare },
+  { label: "Compare", href: "/compare", icon: GitCompareArrows },
   { label: "Processing", href: "/processing", icon: FolderSync },
+  { label: "Workflows", href: "/workflows", icon: Workflow },
   { label: "Activity", href: "/logs", icon: Activity },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
-export function Sidebar() {
+interface SidebarProps {
+  onNavigate?: () => void;
+}
+
+export function Sidebar({ onNavigate }: SidebarProps = {}) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
 
@@ -71,6 +81,7 @@ export function Sidebar() {
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  onClick={onNavigate}
                   aria-current={isActive ? "page" : undefined}
                   className={[
                     "group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
@@ -132,10 +143,10 @@ export function Sidebar() {
       <div className="border-t border-white/[0.08] px-5 py-4">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-          <p className="text-xs font-medium text-white/80">Phase 3 — Active</p>
+          <p className="text-xs font-medium text-white/80">Phase 5 — Active</p>
         </div>
         <p className="text-[10px] text-white/40 mt-1">
-          80% Deterministic · 20% Local AI
+          80% Deterministic · 20% AI · Full Intelligence
         </p>
       </div>
     </aside>
