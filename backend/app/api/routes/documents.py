@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.user import User
-from app.api.auth_deps import get_optional_current_user
+from app.api.auth_deps import get_current_user, get_current_user_or_query_token
 from app.schemas.document import (
     DocumentCreate,
     DocumentListResponse,
@@ -79,7 +79,7 @@ VALID_STATUSES = {
 async def upload_document(
     file: UploadFile = File(..., description="Document file to ingest"),
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentUploadResponse:
     if not file.filename:
         raise HTTPException(
@@ -105,7 +105,7 @@ async def upload_document(
         db=db,
         file_bytes=file_bytes,
         original_filename=file.filename,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
     )
 
     msg = (
@@ -132,10 +132,10 @@ async def upload_document(
 def create_document(
     payload: DocumentCreate,
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentResponse:
     doc = document_service.create_document(
-        db, payload, user_id=current_user.id if current_user else None
+        db, payload, user_id=current_user.id
     )
     return DocumentResponse.model_validate(doc)
 
@@ -186,7 +186,7 @@ def list_documents(
     skip: int = Query(default=0, ge=0, description="Number of records to skip."),
     limit: int = Query(default=100, ge=1, le=500, description="Maximum records to return."),
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentListResponse:
     if status and status not in VALID_STATUSES:
         raise HTTPException(
@@ -196,7 +196,7 @@ def list_documents(
 
     total, docs = document_service.list_documents(
         db,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         status_filter=status,
         document_type_filter=document_type,
         file_type_filter=file_type,
@@ -224,7 +224,7 @@ def list_documents(
 def get_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentResponse:
     doc = document_service.get_document(
         db, document_id, user_id=current_user.id if current_user else None
@@ -242,7 +242,7 @@ def update_document(
     document_id: uuid.UUID,
     payload: DocumentUpdate,
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentResponse:
     # Ensure ownership
     document_service.get_document(
@@ -261,7 +261,7 @@ def update_document(
 def get_document_logs(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[ProcessingLogResponse]:
     # Ensure document exists and user owns it
     document_service.get_document(
@@ -280,7 +280,7 @@ def get_document_logs(
 def get_recent_logs(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[ProcessingLogResponse]:
     logs = log_service.get_recent_logs(
         db, limit=limit, user_id=current_user.id if current_user else None
@@ -296,8 +296,9 @@ def get_recent_logs(
 def download_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user_or_query_token),
 ) -> FileResponse:
-    doc = document_service.get_document(db, document_id)
+    doc = document_service.get_document(db, document_id, user_id=current_user.id)
     if not doc.file_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -338,8 +339,9 @@ def download_document(
 def preview_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user_or_query_token),
 ) -> FileResponse:
-    doc = document_service.get_document(db, document_id)
+    doc = document_service.get_document(db, document_id, user_id=current_user.id)
     if not doc.file_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -391,7 +393,10 @@ def preview_document(
 def retry_document_endpoint(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentResponse:
+    # Verify ownership first
+    document_service.get_document(db, document_id, user_id=current_user.id)
     doc = pipeline_service.retry_document(db, document_id)
     return DocumentResponse.model_validate(doc)
 
@@ -405,7 +410,10 @@ def retry_document_endpoint(
 def approve_document_endpoint(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> DocumentResponse:
+    # Verify ownership first
+    document_service.get_document(db, document_id, user_id=current_user.id)
     doc = pipeline_service.approve_document(db, document_id)
     return DocumentResponse.model_validate(doc)
 
@@ -419,7 +427,9 @@ def approve_document_endpoint(
     summary="Get incoming folder watcher status",
     description="Returns whether the background folder watcher is active and its target directory.",
 )
-def get_watcher_status() -> dict[str, object]:
+def get_watcher_status(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
     root = storage_service.get_storage_root()
     return {
         "running": watcher_service.is_watcher_running(),
@@ -432,7 +442,9 @@ def get_watcher_status() -> dict[str, object]:
     summary="Start incoming folder watcher",
     description="Starts monitoring the storage/incoming folder for automated document intake.",
 )
-def start_watcher() -> dict[str, object]:
+def start_watcher(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
     active = watcher_service.start_watcher()
     root = storage_service.get_storage_root()
     return {
@@ -447,7 +459,9 @@ def start_watcher() -> dict[str, object]:
     summary="Stop incoming folder watcher",
     description="Stops the background folder watcher observer.",
 )
-def stop_watcher() -> dict[str, object]:
+def stop_watcher(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
     watcher_service.stop_watcher()
     return {
         "status": "stopped",

@@ -151,6 +151,14 @@ export async function getHealth(): Promise<{
   return apiFetch("/health");
 }
 
+export async function getDiagnostics(): Promise<{
+  status: string;
+  timestamp: string;
+  services: Array<{ name: string; status: string; detail: string | null }>;
+}> {
+  return apiFetch("/health/diagnostics");
+}
+
 // ── Dashboard Analytics ─────────────────────────────────────────────────────
 
 export async function getAnalytics(
@@ -276,11 +284,13 @@ export async function getRecentLogs(limit = 100): Promise<ProcessingLog[]> {
 }
 
 export function getDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/documents/${id}/download`;
+  const token = getStoredToken();
+  return `${API_BASE_URL}/api/documents/${id}/download${token ? `?token=${token}` : ""}`;
 }
 
 export function getPreviewUrl(id: string): string {
-  return `${API_BASE_URL}/api/documents/${id}/preview`;
+  const token = getStoredToken();
+  return `${API_BASE_URL}/api/documents/${id}/preview${token ? `?token=${token}` : ""}`;
 }
 
 export async function retryDocument(id: string): Promise<Document> {

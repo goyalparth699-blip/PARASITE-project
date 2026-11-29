@@ -38,6 +38,7 @@ import {
 
 import {
   getHealth,
+  getDiagnostics,
   getUserSettings,
   updateUserSettings,
   resetUserSettings,
@@ -57,6 +58,13 @@ export default function SettingsPage() {
     service: string;
     version: string;
     timestamp: string;
+  } | null>(null);
+
+  // Diagnostics state for individual service checks
+  const [diagnostics, setDiagnostics] = useState<{
+    status: string;
+    timestamp: string;
+    services: Array<{ name: string; status: string; detail: string | null }>;
   } | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -92,12 +100,14 @@ export default function SettingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [settingsData, healthData] = await Promise.all([
+      const [settingsData, healthData, diagData] = await Promise.all([
         getUserSettings(),
         getHealth().catch(() => null),
+        getDiagnostics().catch(() => null),
       ]);
       setSettings(settingsData);
       setHealth(healthData);
+      setDiagnostics(diagData);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load preferences."
@@ -991,8 +1001,12 @@ export default function SettingsPage() {
                           <p className="text-xs text-white/40">REST API v{health?.version ?? "1.0.0"}</p>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                        health
+                          ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30"
+                          : "bg-red-500/15 text-red-400 ring-red-500/30"
+                      }`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${health ? "bg-emerald-400" : "bg-red-400"}`} />
                         {health ? "Operational" : "Offline"}
                       </span>
                     </div>
@@ -1004,76 +1018,118 @@ export default function SettingsPage() {
                   </div>
 
                   {/* PostgreSQL Database */}
-                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-400">
-                          <Database className="h-5 w-5" />
+                  {(() => {
+                    const pg = diagnostics?.services?.find((s) => s.name === "postgresql");
+                    const isOk = pg?.status === "ok";
+                    return (
+                      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-400">
+                              <Database className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-semibold text-white">PostgreSQL Database</h4>
+                              <p className="text-xs text-white/40">PostgreSQL 16 · Relational & Audit</p>
+                            </div>
+                          </div>
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                            pg == null
+                              ? "bg-yellow-500/15 text-yellow-400 ring-yellow-500/30"
+                              : isOk
+                                ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30"
+                                : "bg-red-500/15 text-red-400 ring-red-500/30"
+                          }`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${
+                              pg == null ? "bg-yellow-400" : isOk ? "bg-emerald-400" : "bg-red-400"
+                            }`} />
+                            {pg == null ? "Checking…" : isOk ? "Connected" : "Error"}
+                          </span>
                         </div>
-                        <div>
-                          <h4 className="text-sm font-semibold text-white">PostgreSQL Database</h4>
-                          <p className="text-xs text-white/40">PostgreSQL 16 · Relational & Audit</p>
+                        <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                          <p>Database: parasite_db</p>
+                          <p>Port: 5432 (Local Unix/TCP socket)</p>
+                          <p>Detail: {pg?.detail ?? "—"}</p>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        Connected
-                      </span>
-                    </div>
-                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                      <p>Database: parasite_db</p>
-                      <p>Port: 5432 (Local Unix/TCP socket)</p>
-                      <p>Active Models: documents, logs, watched_folders, settings</p>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Ollama LLM */}
-                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-purple-500/10 p-2.5 text-purple-400">
-                          <Bot className="h-5 w-5" />
+                  {(() => {
+                    const ollama = diagnostics?.services?.find((s) => s.name === "ollama");
+                    const isOk = ollama?.status === "ok";
+                    return (
+                      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="rounded-lg bg-purple-500/10 p-2.5 text-purple-400">
+                              <Bot className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-semibold text-white">Local Ollama LLM</h4>
+                              <p className="text-xs text-white/40">Structured AI Extraction Engine</p>
+                            </div>
+                          </div>
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                            ollama == null
+                              ? "bg-yellow-500/15 text-yellow-400 ring-yellow-500/30"
+                              : isOk
+                                ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30"
+                                : "bg-red-500/15 text-red-400 ring-red-500/30"
+                          }`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${
+                              ollama == null ? "bg-yellow-400" : isOk ? "bg-emerald-400" : "bg-red-400"
+                            }`} />
+                            {ollama == null ? "Checking…" : isOk ? "Active" : "Unavailable"}
+                          </span>
                         </div>
-                        <div>
-                          <h4 className="text-sm font-semibold text-white">Local Ollama LLM</h4>
-                          <p className="text-xs text-white/40">Qwen 3.5 9.2B Structured Extraction</p>
+                        <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                          <p>Endpoint: http://localhost:11434/api/generate</p>
+                          <p>{ollama?.detail ?? "—"}</p>
+                          <p>Format: JSON Schema Constrained</p>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        Active
-                      </span>
-                    </div>
-                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                      <p>Endpoint: http://localhost:11434/api/generate</p>
-                      <p>Model: hf.co/SulphurAI/Sulphur-2-base:latest</p>
-                      <p>Format: JSON Schema Constrained</p>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Tesseract OCR */}
-                  <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-amber-500/10 p-2.5 text-amber-400">
-                          <Eye className="h-5 w-5" />
+                  {(() => {
+                    const tess = diagnostics?.services?.find((s) => s.name === "tesseract");
+                    const isOk = tess?.status === "ok";
+                    return (
+                      <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-5">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="rounded-lg bg-amber-500/10 p-2.5 text-amber-400">
+                              <Eye className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-semibold text-white">Tesseract OCR</h4>
+                              <p className="text-xs text-white/40">Image & Scanned PDF Extraction</p>
+                            </div>
+                          </div>
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                            tess == null
+                              ? "bg-yellow-500/15 text-yellow-400 ring-yellow-500/30"
+                              : isOk
+                                ? "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30"
+                                : "bg-red-500/15 text-red-400 ring-red-500/30"
+                          }`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${
+                              tess == null ? "bg-yellow-400" : isOk ? "bg-emerald-400" : "bg-red-400"
+                            }`} />
+                            {tess == null ? "Checking…" : isOk ? "Ready" : "Not Found"}
+                          </span>
                         </div>
-                        <div>
-                          <h4 className="text-sm font-semibold text-white">Tesseract OCR</h4>
-                          <p className="text-xs text-white/40">v5.5.4 · Image & Scanned PDF Extraction</p>
+                        <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
+                          <p>Binary: /opt/homebrew/bin/tesseract</p>
+                          <p>Version: {tess?.detail ?? "—"}</p>
+                          <p>Language: eng (English)</p>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/30">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        Ready
-                      </span>
-                    </div>
-                    <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                      <p>Binary: /opt/homebrew/bin/tesseract</p>
-                      <p>Language: eng (English)</p>
-                      <p>Filters: Auto-Contrast + Grayscale Binarization</p>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}

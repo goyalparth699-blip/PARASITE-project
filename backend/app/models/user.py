@@ -43,8 +43,22 @@ class User(Base):
 
     password_hash: Mapped[str] = mapped_column(
         String(255),
-        nullable=False,
-        doc="Secure bcrypt hash of the user password.",
+        nullable=True,
+        doc="Secure bcrypt hash of the user password. Null for OAuth-only accounts.",
+    )
+
+    auth_provider: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+        default=None,
+        doc="OAuth provider: 'google', 'apple', or None for email/password.",
+    )
+
+    auth_provider_id: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        doc="Unique identifier from the OAuth provider (sub claim).",
     )
 
     is_active: Mapped[bool] = mapped_column(

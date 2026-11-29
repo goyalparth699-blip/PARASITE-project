@@ -18,9 +18,27 @@ from app.main import app
 client = TestClient(app)
 
 
+def _register_and_get_headers() -> dict:
+    """Register a unique user and return auth headers."""
+    uid = uuid.uuid4().hex[:8]
+    email = f"ui_test_{uid}@parasite.local"
+    resp = client.post(
+        "/api/auth/register",
+        json={
+            "email": email,
+            "display_name": f"UI Tester {uid}",
+            "password": "password123",
+        },
+    )
+    assert resp.status_code == 201
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 class TestAnalyticsAPI:
     def test_get_analytics_all(self):
-        response = client.get("/api/analytics?time_range=all")
+        headers = _register_and_get_headers()
+        response = client.get("/api/analytics?time_range=all", headers=headers)
         assert response.status_code == 200
         data = response.json()
         assert data["time_range"] == "all"
@@ -38,8 +56,9 @@ class TestAnalyticsAPI:
         assert "avg_confidence" in summary
 
     def test_get_analytics_time_ranges(self):
+        headers = _register_and_get_headers()
         for tr in ["today", "7d", "30d", "all"]:
-            response = client.get(f"/api/analytics?time_range={tr}")
+            response = client.get(f"/api/analytics?time_range={tr}", headers=headers)
             assert response.status_code == 200
             assert response.json()["time_range"] == tr
 
@@ -118,7 +137,8 @@ class TestWatchedFoldersAPI:
 
 class TestSettingsAPI:
     def test_get_settings(self):
-        resp = client.get("/api/settings")
+        headers = _register_and_get_headers()
+        resp = client.get("/api/settings", headers=headers)
         assert resp.status_code == 200
         data = resp.json()
         assert "user_display_name" in data
@@ -126,6 +146,7 @@ class TestSettingsAPI:
         assert "confidence_threshold" in data
 
     def test_update_settings(self):
+        headers = _register_and_get_headers()
         resp = client.put(
             "/api/settings",
             json={
@@ -133,6 +154,7 @@ class TestSettingsAPI:
                 "default_view": "cards",
                 "confidence_threshold": 0.75,
             },
+            headers=headers,
         )
         assert resp.status_code == 200
         updated = resp.json()
@@ -141,7 +163,8 @@ class TestSettingsAPI:
         assert updated["confidence_threshold"] == 0.75
 
     def test_reset_settings(self):
-        resp = client.post("/api/settings/reset")
+        headers = _register_and_get_headers()
+        resp = client.post("/api/settings/reset", headers=headers)
         assert resp.status_code == 200
         reset_data = resp.json()
         assert reset_data["default_view"] == "table"
@@ -149,8 +172,10 @@ class TestSettingsAPI:
 
 class TestDocumentFilterAndSortAPI:
     def test_filter_and_sort_documents(self):
+        headers = _register_and_get_headers()
         resp = client.get(
-            "/api/documents?sort_by=created_at&sort_order=desc&limit=10"
+            "/api/documents?sort_by=created_at&sort_order=desc&limit=10",
+            headers=headers,
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -159,35 +184,37 @@ class TestDocumentFilterAndSortAPI:
 
         # Test filtering
         resp_filtered = client.get(
-            "/api/documents?document_type=Invoices&file_type=pdf&sort_by=file_size_bytes&sort_order=asc"
+            "/api/documents?document_type=Invoices&file_type=pdf&sort_by=file_size_bytes&sort_order=asc",
+            headers=headers,
         )
         assert resp_filtered.status_code == 200
 
 
 class TestDocumentActionsAPI:
     def test_preview_approve_and_retry(self):
+        headers = _register_and_get_headers()
         # 1. Upload a document
         pdf_content = b"%PDF-1.4\n1 0 obj\n<< /Title (Invoice INV-999) >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
         upload_resp = client.post(
             "/api/documents/upload",
             files={"file": ("test_invoice_action.pdf", pdf_content, "application/pdf")},
+            headers=headers,
         )
         assert upload_resp.status_code == 201
         doc_id = upload_resp.json()["document"]["id"]
 
         # 2. Test Preview endpoint
-        preview_resp = client.get(f"/api/documents/{doc_id}/preview")
+        preview_resp = client.get(f"/api/documents/{doc_id}/preview", headers=headers)
         assert preview_resp.status_code == 200
         assert "inline" in preview_resp.headers.get("content-disposition", "")
         assert preview_resp.headers.get("content-type") == "application/pdf"
 
         # 3. Test Approve endpoint
-        approve_resp = client.post(f"/api/documents/{doc_id}/approve")
+        approve_resp = client.post(f"/api/documents/{doc_id}/approve", headers=headers)
         assert approve_resp.status_code == 200
         assert approve_resp.json()["status"] == "processed"
 
         # 4. Test Retry endpoint
-        retry_resp = client.post(f"/api/documents/{doc_id}/retry")
+        retry_resp = client.post(f"/api/documents/{doc_id}/retry", headers=headers)
         assert retry_resp.status_code == 200
         assert retry_resp.json()["id"] == doc_id
-

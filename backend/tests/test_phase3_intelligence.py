@@ -11,6 +11,7 @@ Verifies:
 """
 
 import io
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
@@ -37,6 +38,26 @@ from tests.test_phase2_intake import (
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+@pytest.fixture
+def auth_headers(client):
+    """Register a test user and return auth headers for protected endpoints."""
+    uid = uuid.uuid4().hex[:8]
+    res = client.post("/api/auth/register", json={
+        "email": f"p3test_{uid}@parasite.local",
+        "display_name": "Phase3 Tester",
+        "password": "testpass123",
+    })
+    if res.status_code == 201:
+        token = res.json()["access_token"]
+    else:
+        res = client.post("/api/auth/login", json={
+            "email": f"p3test_{uid}@parasite.local",
+            "password": "testpass123",
+        })
+        token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
 class TestNormalization:
@@ -180,7 +201,7 @@ class TestAIClassificationAndFallback:
 
 
 class TestEndToEndIntelligentPipeline:
-    def test_upload_invoice_with_full_intelligence(self, client):
+    def test_upload_invoice_with_full_intelligence(self, client, auth_headers):
         invoice_text = (
             "TAX INVOICE\n"
             "Vendor: Nexus Software Solutions\n"
@@ -190,7 +211,7 @@ class TestEndToEndIntelligentPipeline:
             "Total Amount: $1,499.00 USD\n"
         )
         files = {"file": ("cloud_invoice_november.txt", invoice_text.encode("utf-8"), "text/plain")}
-        resp = client.post("/api/documents/upload", files=files)
+        resp = client.post("/api/documents/upload", files=files, headers=auth_headers)
         assert resp.status_code == 201
 
         data = resp.json()
@@ -207,7 +228,7 @@ class TestEndToEndIntelligentPipeline:
         assert "fields" in doc["extracted_metadata"]
 
         # Audit logs verification
-        logs_resp = client.get(f"/api/documents/{doc['id']}/logs")
+        logs_resp = client.get(f"/api/documents/{doc['id']}/logs", headers=auth_headers)
         assert logs_resp.status_code == 200
         logs = logs_resp.json()
         stages = [l["stage"] for l in logs]

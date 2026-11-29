@@ -61,6 +61,19 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # ── OAuth / Social Sign-In ─────────────────────────────────────────────
+    # Google OAuth 2.0
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
+
+    # Apple Sign In (Sign in with Apple)
+    apple_client_id: str = ""       # e.g. com.yourcompany.parasite
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: str = ""     # PEM-encoded .p8 key content
+    apple_redirect_uri: str = "http://localhost:8000/api/auth/apple/callback"
+
     # Comma-separated list or JSON array of allowed CORS origins
     allowed_origins_raw: str = Field(
         default="http://localhost:3000",

@@ -27,14 +27,36 @@ def live_client():
         yield client
 
 
+@pytest.fixture(scope="module")
+def live_auth_headers(live_client):
+    """Register a test user against the live database and return auth headers."""
+    uid = uuid.uuid4().hex[:8]
+    email = f"live_test_{uid}@parasite.local"
+    res = live_client.post("/api/auth/register", json={
+        "email": email,
+        "display_name": f"Live Tester {uid}",
+        "password": "testpass123",
+    })
+    if res.status_code == 201:
+        token = res.json()["access_token"]
+    else:
+        res = live_client.post("/api/auth/login", json={
+            "email": email,
+            "password": "testpass123",
+        })
+        token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 class TestLivePostgresPersistence:
-    def test_live_postgres_crud_and_persistence(self, live_client):
+    def test_live_postgres_crud_and_persistence(self, live_client, live_auth_headers):
         """P1-11 / P1-12: Full lifecycle test against live PostgreSQL."""
         test_filename = f"live_test_{uuid.uuid4().hex[:8]}.pdf"
         
         # 1. Create document via API
         create_resp = live_client.post(
             "/api/documents",
+            headers=live_auth_headers,
             json={
                 "original_filename": test_filename,
                 "document_type": "application/pdf",
@@ -64,13 +86,14 @@ class TestLivePostgresPersistence:
             db.close()
 
         # 3. Retrieve via GET /api/documents/{id}
-        get_resp = live_client.get(f"/api/documents/{doc_id}")
+        get_resp = live_client.get(f"/api/documents/{doc_id}", headers=live_auth_headers)
         assert get_resp.status_code == 200
         assert get_resp.json()["id"] == doc_id
 
         # 4. Update status via PATCH /api/documents/{id}
         patch_resp = live_client.patch(
             f"/api/documents/{doc_id}",
+            headers=live_auth_headers,
             json={
                 "status": "failed",
                 "error_detail": "Sample failure for Phase 1 testing",
@@ -93,13 +116,13 @@ class TestLivePostgresPersistence:
             db2.close()
 
         # 6. Verify list endpoint contains this record and filters properly
-        list_resp = live_client.get(f"/api/documents?search={test_filename}")
+        list_resp = live_client.get(f"/api/documents?search={test_filename}", headers=live_auth_headers)
         assert list_resp.status_code == 200
         items = list_resp.json()["items"]
         assert len(items) == 1
         assert items[0]["id"] == doc_id
 
-    def test_live_postgres_phase2_upload_and_duplicate(self, live_client):
+    def test_live_postgres_phase2_upload_and_duplicate(self, live_client, live_auth_headers):
         """P2-01 through P2-09: Live PostgreSQL upload and duplicate detection test."""
         unique_content = f"PARASITE Phase 2 Live Test content {uuid.uuid4()}".encode("utf-8")
         test_filename = f"invoice_live_{uuid.uuid4().hex[:6]}.txt"
@@ -108,6 +131,7 @@ class TestLivePostgresPersistence:
         resp1 = live_client.post(
             "/api/documents/upload",
             files={"file": (test_filename, unique_content, "text/plain")},
+            headers=live_auth_headers,
         )
         assert resp1.status_code == 201
         data1 = resp1.json()
@@ -140,10 +164,10 @@ class TestLivePostgresPersistence:
         resp2 = live_client.post(
             "/api/documents/upload",
             files={"file": (f"copy_{test_filename}", unique_content, "text/plain")},
+            headers=live_auth_headers,
         )
         assert resp2.status_code == 201
         data2 = resp2.json()
         assert data2["is_duplicate"] is True
         assert data2["duplicate_of_id"] == doc1["id"]
         assert data2["document"]["status"] == "duplicate"
-

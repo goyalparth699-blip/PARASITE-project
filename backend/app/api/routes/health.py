@@ -1,12 +1,12 @@
 """
 PARASITE Backend — Health Check Endpoint
 =========================================
-Single GET /health route that returns the service name, version, and
-current UTC timestamp. Useful for load-balancer health probes and
-quick sanity checks during development.
+GET /health returns a quick status probe.
+GET /health/diagnostics returns individual service connectivity checks.
 """
 
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -19,6 +19,18 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     timestamp: datetime
+
+
+class ServiceStatus(BaseModel):
+    name: str
+    status: str  # "ok" | "error" | "unavailable"
+    detail: Optional[str] = None
+
+
+class DiagnosticsResponse(BaseModel):
+    status: str
+    timestamp: datetime
+    services: list[ServiceStatus]
 
 
 @router.get(
@@ -34,3 +46,76 @@ def health_check() -> HealthResponse:
         version="1.0.0",
         timestamp=datetime.now(timezone.utc),
     )
+
+
+@router.get(
+    "/health/diagnostics",
+    response_model=DiagnosticsResponse,
+    summary="Detailed service diagnostics",
+    description="Checks connectivity to PostgreSQL, Ollama, and Tesseract.",
+)
+def diagnostics_check() -> DiagnosticsResponse:
+    services: list[ServiceStatus] = []
+
+    # 1. PostgreSQL
+    services.append(_check_postgres())
+
+    # 2. Ollama LLM
+    services.append(_check_ollama())
+
+    # 3. Tesseract OCR
+    services.append(_check_tesseract())
+
+    overall = "ok" if all(s.status == "ok" for s in services) else "degraded"
+
+    return DiagnosticsResponse(
+        status=overall,
+        timestamp=datetime.now(timezone.utc),
+        services=services,
+    )
+
+
+def _check_postgres() -> ServiceStatus:
+    try:
+        from app.db.session import SessionLocal
+        from sqlalchemy import text
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db.close()
+        return ServiceStatus(name="postgresql", status="ok", detail="Connected to parasite_db")
+    except Exception as e:
+        return ServiceStatus(name="postgresql", status="error", detail=str(e)[:200])
+
+
+def _check_ollama() -> ServiceStatus:
+    try:
+        import httpx
+        resp = httpx.get("http://localhost:11434/api/tags", timeout=3.0)
+        if resp.status_code == 200:
+            models = resp.json().get("models", [])
+            model_names = [m.get("name", "") for m in models[:5]]
+            return ServiceStatus(
+                name="ollama",
+                status="ok",
+                detail=f"Models: {', '.join(model_names) if model_names else 'none loaded'}",
+            )
+        return ServiceStatus(name="ollama", status="error", detail=f"HTTP {resp.status_code}")
+    except Exception as e:
+        return ServiceStatus(name="ollama", status="unavailable", detail=str(e)[:200])
+
+
+def _check_tesseract() -> ServiceStatus:
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["/opt/homebrew/bin/tesseract", "--version"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if result.returncode == 0:
+            version_line = result.stdout.strip().split("\n")[0] if result.stdout else result.stderr.strip().split("\n")[0]
+            return ServiceStatus(name="tesseract", status="ok", detail=version_line)
+        return ServiceStatus(name="tesseract", status="error", detail=result.stderr[:200])
+    except FileNotFoundError:
+        return ServiceStatus(name="tesseract", status="unavailable", detail="Binary not found at /opt/homebrew/bin/tesseract")
+    except Exception as e:
+        return ServiceStatus(name="tesseract", status="error", detail=str(e)[:200])

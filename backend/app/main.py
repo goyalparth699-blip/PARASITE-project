@@ -19,6 +19,7 @@ from app.api.routes import (
     auth,
     documents,
     health,
+    oauth,
     settings as user_settings,
     watched_folders,
 )
@@ -80,6 +81,7 @@ app.add_middleware(
 
 app.include_router(health.router, tags=["Health"])
 app.include_router(auth.router, prefix="/api", tags=["Authentication"])
+app.include_router(oauth.router, prefix="/api", tags=["OAuth"])
 app.include_router(documents.router, prefix="/api", tags=["Documents"])
 app.include_router(analytics.router, prefix="/api", tags=["Analytics"])
 app.include_router(watched_folders.router, prefix="/api", tags=["Watched Folders"])

@@ -67,6 +67,10 @@ PARASITE features database-backed authentication and session protection:
 * **User Accounts:** Users register with email, display name, and password, securely stored in the PostgreSQL `users` table.
 * **Bcrypt Password Hashing:** Salted hashes generated via 12-round bcrypt; plaintext passwords are never stored or logged.
 * **JWT Bearer Sessions:** Stateless tokens signed with HS256 algorithm; session persists across browser refreshes.
+* **Google Sign-In (OAuth 2.0):** Real Google OAuth integration via authorization code flow. Requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from Google Cloud Console.
+* **Apple Sign-In (OpenID Connect):** Real Apple Sign In via OIDC. Requires Apple Developer credentials (`APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`).
+* **Account Linking:** OAuth sign-in with an email matching an existing account links to that account — no duplicate users are created.
+* **User Data Isolation:** Every user's documents, watched folders, analytics, activity, and settings are strictly isolated. A new account always starts with zero data.
 * **Viva Quick Demo Account:** Instant one-click login for demonstration: `parth@parasite.local` / `password123`.
 * **Account Settings:** Live profile editing (display name), password changing with verification, and clean logout.
 
@@ -146,7 +150,7 @@ Web Application: [http://localhost:3000](http://localhost:3000)
 
 ## 🧪 Testing & Verification
 
-The test suite includes **70 automated tests** covering the full intake, OCR, AI classification, authentication, analytics, and user actions:
+The test suite includes **75 automated tests** covering the full intake, OCR, AI classification, authentication, analytics, user isolation, and user actions:
 
 ```bash
 cd backend
@@ -156,11 +160,13 @@ pytest tests/ -v
 
 ### Test Breakdown
 * `tests/test_auth_api.py`: 8 tests (Registration, JWT issuance, login, profile update, password change, document user ownership)
-* `tests/test_documents.py`: 21 tests (CRUD, pagination, filtering, persistence)
-* `tests/test_phase2_intake.py`: 16 tests (File validation, SHA-256 deduplication, organization, watcher)
-* `tests/test_phase3_intelligence.py`: 15 tests (Text extraction, Tesseract OCR, Ollama classification, schema validation)
+* `tests/test_documents.py`: 21 tests (CRUD, pagination, filtering, search, persistence)
+* `tests/test_phase2_intake.py`: 16 tests (File validation, SHA-256 deduplication, organization, download, watcher)
+* `tests/test_phase3_intelligence.py`: 15 tests (Text extraction, Tesseract OCR, Ollama classification, schema validation, E2E pipeline)
 * `tests/test_postgres_live.py`: 2 tests (Live PostgreSQL persistence and constraint integrity)
-* `tests/test_ui_update_apis.py`: 8 tests (Analytics aggregation, watched folders management, user settings, document inline preview, retry, and approval)
+* `tests/test_ui_update_apis.py`: 8 tests (Analytics aggregation, watched folders management, user settings, document preview, retry, approval)
+* `tests/test_path_normalization.py`: 2 tests (Watched folder path cleaning and normalization)
+* `tests/test_user_workspace_isolation.py`: 3 tests (New user empty workspace, cross-user isolation, scan ownership)
 
 ---
 
@@ -179,6 +185,38 @@ storage/
     ├── Identity/
     └── Other/
 ```
+
+---
+
+## 🔐 OAuth Setup (Optional)
+
+Google and Apple Sign-In are fully implemented but require external credentials. Email/password authentication works without any configuration.
+
+### Google OAuth 2.0
+1. Go to [Google Cloud Console → APIs & Credentials](https://console.cloud.google.com/apis/credentials).
+2. Create an OAuth 2.0 Client ID (Web application).
+3. Add `http://localhost:8000/api/auth/google/callback` as an authorized redirect URI.
+4. Set in `backend/.env`:
+   ```
+   GOOGLE_CLIENT_ID=your_client_id
+   GOOGLE_CLIENT_SECRET=your_client_secret
+   GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
+   ```
+
+### Apple Sign In
+1. Go to [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers).
+2. Register a Services ID and configure Sign in with Apple.
+3. Create a private key for Sign in with Apple.
+4. Set in `backend/.env`:
+   ```
+   APPLE_CLIENT_ID=your_services_id
+   APPLE_TEAM_ID=your_team_id
+   APPLE_KEY_ID=your_key_id
+   APPLE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----
+   APPLE_REDIRECT_URI=http://localhost:8000/api/auth/apple/callback
+   ```
+
+> Without these credentials, the OAuth buttons will return a 501 error with setup instructions. Email/password login remains fully operational.
 
 ---
 
