@@ -7,6 +7,7 @@ INPUT → VALIDATE → HASH → DUPLICATE CHECK → TEXT EXTRACTION → OCR (IF 
 → SCHEMA VALIDATION & SCORING → DETERMINISTIC NAMING & ORGANIZATION → AUDIT LOGGING
 """
 
+import logging
 import uuid
 from pathlib import Path
 from typing import Optional, Tuple
@@ -16,14 +17,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.document import Document, DocumentStatus
+from app.schemas.user_setting import UserSettingsModel
 from app.services import (
     ai_service,
+    audit_service,
+    embedding_service,
     extraction_service,
     log_service,
     normalization_service,
+    notification_service,
+    relationship_service,
     schema_validation_service,
+    settings_service,
     storage_service,
+    workflow_service,
 )
+
+logger = logging.getLogger("parasite.pipeline")
 
 
 def infer_deterministic_category(filename: str) -> str:
@@ -58,12 +68,92 @@ def normalize_category_name(category: str) -> str:
     return "Other"
 
 
+def _should_notify(user_settings: UserSettingsModel, status_value: str) -> bool:
+    """Check user notification preferences for a given document outcome status."""
+    s = (status_value or "").lower()
+    if s == DocumentStatus.PROCESSED:
+        return user_settings.notification_on_success
+    if s == DocumentStatus.REVIEW_REQUIRED:
+        return user_settings.notification_on_review
+    if s == DocumentStatus.DUPLICATE:
+        return user_settings.notification_on_duplicate
+    if s == DocumentStatus.FAILED:
+        return user_settings.notification_on_failure
+    return True
+
+
+def _run_post_processing_hooks(
+    db: Session,
+    user_id: Optional[uuid.UUID],
+    doc: Document,
+    normalized_text: Optional[str],
+    user_settings: UserSettingsModel,
+    *,
+    is_duplicate: bool = False,
+) -> None:
+    """Execute Phase IV/V post-processing hooks safely without failing core intake."""
+    if user_id is None:
+        return
+
+    if not is_duplicate:
+        # 1. Generate pgvector embeddings for semantic search & RAG assistant
+        if normalized_text and normalized_text.strip():
+            try:
+                embedding_service.embed_document(db, doc.id, user_id, normalized_text)
+            except Exception as exc:
+                logger.warning("Embedding hook failed for document %s: %s", doc.id, exc)
+
+        # 2. Auto-discover relationships with existing user documents
+        try:
+            relationship_service.auto_discover_relationships(db, user_id, doc.id)
+        except Exception as exc:
+            logger.warning("Relationship discovery hook failed for document %s: %s", doc.id, exc)
+
+        # 3. Evaluate active user automation workflows
+        try:
+            executions = workflow_service.evaluate_workflows(db, user_id, doc)
+            if executions:
+                db.refresh(doc)
+        except Exception as exc:
+            logger.warning("Workflow evaluation hook failed for document %s: %s", doc.id, exc)
+
+    # 4. In-app notification respecting user preferences
+    if _should_notify(user_settings, doc.status):
+        try:
+            notification_service.notify_processing_result(db, user_id, doc, doc.status)
+        except Exception as exc:
+            logger.warning("Notification hook failed for document %s: %s", doc.id, exc)
+
+    # 5. Security/activity audit trail
+    try:
+        action = "document_duplicate" if is_duplicate else "document_processed"
+        audit_service.log_event(
+            db,
+            user_id=user_id,
+            action=action,
+            entity_type="document",
+            entity_id=doc.id,
+            details={
+                "filename": doc.original_filename,
+                "document_type": doc.document_type,
+                "status": doc.status,
+                "confidence_score": doc.confidence_score,
+            },
+        )
+    except Exception as exc:
+        logger.warning("Audit hook failed for document %s: %s", doc.id, exc)
+
+
 def process_uploaded_bytes(
     db: Session,
     file_bytes: bytes,
     original_filename: str,
     explicit_category: Optional[str] = None,
     user_id: Optional[uuid.UUID] = None,
+    detect_duplicates: Optional[bool] = None,
+    enable_ocr: Optional[bool] = None,
+    enable_ai: Optional[bool] = None,
+    confidence_threshold: Optional[float] = None,
 ) -> Tuple[Document, bool, Optional[uuid.UUID]]:
     """Execute the complete deterministic and intelligent pipeline for uploaded document bytes.
 
@@ -71,6 +161,21 @@ def process_uploaded_bytes(
         (document: Document, is_duplicate: bool, duplicate_of_id: UUID | None)
     """
     file_size = len(file_bytes)
+    user_settings = (
+        settings_service.get_user_settings(db, user_id)
+        if user_id is not None
+        else UserSettingsModel()
+    )
+    effective_detect_duplicates = (
+        user_settings.detect_duplicates if detect_duplicates is None else detect_duplicates
+    )
+    effective_enable_ocr = user_settings.enable_ocr if enable_ocr is None else enable_ocr
+    effective_enable_ai = user_settings.enable_ai if enable_ai is None else enable_ai
+    effective_threshold = (
+        user_settings.confidence_threshold
+        if confidence_threshold is None
+        else confidence_threshold
+    )
 
     # Sanitize filename to prevent path traversal
     clean_filename = storage_service.sanitize_filename(original_filename)
@@ -89,15 +194,17 @@ def process_uploaded_bytes(
     sha256_hash = storage_service.calculate_sha256(file_bytes)
 
     # 3. Duplicate Detection (scoped to current user's workspace)
-    stmt = (
-        select(Document)
-        .where(Document.sha256_hash == sha256_hash)
-        .where(Document.status.in_(["processed", "pending", "review_required"]))
-    )
-    if user_id is not None:
-        stmt = stmt.where(Document.user_id == user_id)
-    stmt = stmt.order_by(Document.created_at.asc())
-    existing = db.execute(stmt).scalars().first()
+    existing = None
+    if effective_detect_duplicates:
+        stmt = (
+            select(Document)
+            .where(Document.sha256_hash == sha256_hash)
+            .where(Document.status.in_(["processed", "pending", "review_required"]))
+        )
+        if user_id is not None:
+            stmt = stmt.where(Document.user_id == user_id)
+        stmt = stmt.order_by(Document.created_at.asc())
+        existing = db.execute(stmt).scalars().first()
 
     # Create root storage directories if needed
     storage_service.init_storage()
@@ -136,6 +243,9 @@ def process_uploaded_bytes(
         log_service.record_log(db, doc.id, "duplicate_check", "warning", f"Duplicate detected: Identical hash to document '{existing.id}'")
         log_service.record_log(db, doc.id, "organization", "info", f"Preserved file in duplicates directory at {rel_dup_path}")
 
+        _run_post_processing_hooks(
+            db, user_id, doc, None, user_settings, is_duplicate=True
+        )
         return doc, True, existing.id
 
     # 4. New Document Processing
@@ -150,17 +260,17 @@ def process_uploaded_bytes(
 
     # 6. Text Extraction (Digital PDF, DOCX, TXT) with OCR Fallback
     extraction_res = extraction_service.extract_text_from_bytes(
-        file_bytes, clean_filename, detected_mime
+        file_bytes, clean_filename, detected_mime, enable_ocr=effective_enable_ocr
     )
     extracted_text = extraction_res.text
     normalized_text = normalization_service.clean_text(extracted_text)
 
     # 7. AI Classification & Field Extraction (20% AI philosophy)
-    # If substantial text exists, consult AI; otherwise rely on deterministic heuristics
-    if normalized_text and len(normalized_text.strip()) >= 20:
+    # If AI is enabled and substantial text exists, consult AI; otherwise rely on deterministic heuristics
+    if effective_enable_ai and normalized_text and len(normalized_text.strip()) >= 20:
         ai_result = ai_service.analyze_document_text(normalized_text)
     else:
-        # Fall back gracefully without network latency for stubs/empty files
+        # Fall back gracefully without network latency for stubs/empty files or when AI disabled
         ai_result = ai_service._deterministic_fallback(
             f"{original_filename}\n{normalized_text}"
         )
@@ -173,6 +283,7 @@ def process_uploaded_bytes(
         document_type=ai_result.document_type,
         extracted_fields=ai_result.fields,
         ai_confidence=ai_result.confidence,
+        confidence_threshold=effective_threshold,
     )
 
     # 9. Deterministic Naming & Organization
@@ -262,6 +373,7 @@ def process_uploaded_bytes(
         f"Pipeline completed with final status '{final_status}'.",
     )
 
+    _run_post_processing_hooks(db, user_id, doc, normalized_text, user_settings)
     return doc, False, None
 
 
@@ -297,15 +409,20 @@ def retry_document(db: Session, document_id: uuid.UUID) -> Document:
 
     clean_filename = storage_service.sanitize_filename(doc.original_filename)
     detected_mime = doc.mime_type or "application/octet-stream"
+    user_settings = (
+        settings_service.get_user_settings(db, doc.user_id)
+        if doc.user_id is not None
+        else UserSettingsModel()
+    )
 
     # Re-extract
     extraction_res = extraction_service.extract_text_from_bytes(
-        file_bytes, clean_filename, detected_mime
+        file_bytes, clean_filename, detected_mime, enable_ocr=user_settings.enable_ocr
     )
     normalized_text = normalization_service.clean_text(extraction_res.text)
 
     # Re-classify
-    if normalized_text and len(normalized_text.strip()) >= 20:
+    if user_settings.enable_ai and normalized_text and len(normalized_text.strip()) >= 20:
         ai_result = ai_service.analyze_document_text(normalized_text)
     else:
         ai_result = ai_service._deterministic_fallback(
@@ -319,6 +436,7 @@ def retry_document(db: Session, document_id: uuid.UUID) -> Document:
         document_type=ai_result.document_type,
         extracted_fields=ai_result.fields,
         ai_confidence=ai_result.confidence,
+        confidence_threshold=user_settings.confidence_threshold,
     )
 
     metadata_payload = {
@@ -349,6 +467,7 @@ def retry_document(db: Session, document_id: uuid.UUID) -> Document:
 
     db.commit()
     db.refresh(doc)
+    _run_post_processing_hooks(db, doc.user_id, doc, normalized_text, user_settings)
     return doc
 
 
@@ -372,5 +491,19 @@ def approve_document(db: Session, document_id: uuid.UUID) -> Document:
     )
     db.commit()
     db.refresh(doc)
+
+    if doc.user_id is not None:
+        try:
+            audit_service.log_event(
+                db,
+                user_id=doc.user_id,
+                action="document_approved",
+                entity_type="document",
+                entity_id=doc.id,
+                details={"filename": doc.original_filename},
+            )
+        except Exception as exc:
+            logger.warning("Audit log failed on document approval %s: %s", doc.id, exc)
+
     return doc
 

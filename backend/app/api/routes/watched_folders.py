@@ -63,6 +63,9 @@ def _execute_folder_scan(db: Session, folder, user_id: uuid.UUID) -> list[str]:
                         file_bytes=file_bytes,
                         original_filename=file_path.name,
                         user_id=user_id,
+                        detect_duplicates=folder.detect_duplicates,
+                        enable_ocr=folder.run_ocr,
+                        enable_ai=folder.run_ai,
                     )
                     processed_files.append(file_path.name)
                     # Only remove if inside internal staging drop directory

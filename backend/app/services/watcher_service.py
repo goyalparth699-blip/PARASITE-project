@@ -27,10 +27,20 @@ _watched_paths: set[str] = set()
 class MultiFolderEventHandler(FileSystemEventHandler):
     """Handles file events for any configured watched folder."""
 
-    def __init__(self, folder_path: str, user_id: Optional[uuid.UUID] = None):
+    def __init__(
+        self,
+        folder_path: str,
+        user_id: Optional[uuid.UUID] = None,
+        detect_duplicates: Optional[bool] = None,
+        run_ocr: Optional[bool] = None,
+        run_ai: Optional[bool] = None,
+    ):
         super().__init__()
         self.folder_path = folder_path
         self.user_id = user_id
+        self.detect_duplicates = detect_duplicates
+        self.run_ocr = run_ocr
+        self.run_ai = run_ai
 
     def on_created(self, event: FileSystemEvent) -> None:
         if event.is_directory:
@@ -83,6 +93,9 @@ class MultiFolderEventHandler(FileSystemEventHandler):
                     file_bytes=file_bytes,
                     original_filename=filename,
                     user_id=self.user_id,
+                    detect_duplicates=self.detect_duplicates,
+                    enable_ocr=self.run_ocr,
+                    enable_ai=self.run_ai,
                 )
                 # Update folder metrics
                 folder_service.record_folder_activity(db, str(file_path.parent))
@@ -135,7 +148,13 @@ def start_watcher() -> bool:
             path_obj = Path(folder.folder_path)
             try:
                 path_obj.mkdir(parents=True, exist_ok=True)
-                handler = MultiFolderEventHandler(folder.folder_path, user_id=folder.user_id)
+                handler = MultiFolderEventHandler(
+                    folder.folder_path,
+                    user_id=folder.user_id,
+                    detect_duplicates=folder.detect_duplicates,
+                    run_ocr=folder.run_ocr,
+                    run_ai=folder.run_ai,
+                )
                 _observer.schedule(handler, str(path_obj), recursive=False)
                 _watched_paths.add(str(path_obj))
                 logger.info(f"Scheduled watcher for folder: {path_obj}")

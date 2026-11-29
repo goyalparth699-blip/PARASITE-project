@@ -35,10 +35,11 @@ def extract_text_from_bytes(
     file_bytes: bytes,
     filename: str,
     mime_type: Optional[str] = None,
+    enable_ocr: bool = True,
 ) -> ExtractionResult:
     """
     Extract text content from raw file bytes with automatic format routing
-    and OCR fallback when digital text is absent.
+    and OCR fallback when digital text is absent and enable_ocr is True.
     """
     ext = Path(filename).suffix.lower()
     mime = (mime_type or "").lower()
@@ -88,7 +89,16 @@ def extract_text_from_bytes(
                 char_count=len(cleaned_digital),
             )
 
-        # Otherwise, attempt OCR on embedded PDF images (Scanned PDF)
+        # Otherwise, attempt OCR on embedded PDF images if OCR is enabled
+        if not enable_ocr:
+            return ExtractionResult(
+                text=cleaned_digital,
+                method="pdf_digital",
+                page_count=page_count,
+                char_count=len(cleaned_digital),
+                had_ocr_fallback=False,
+            )
+
         logger.info("PDF has minimal digital text (%d chars); triggering OCR fallback", len(cleaned_digital))
         ocr_text = ocr_service.extract_text_from_pdf_images(file_bytes)
         cleaned_ocr = normalization_service.clean_text(ocr_text)
@@ -128,6 +138,14 @@ def extract_text_from_bytes(
 
     # 4. Images (PNG, JPG, TIFF, etc.)
     if ext in (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp") or "image/" in mime:
+        if not enable_ocr:
+            return ExtractionResult(
+                text="",
+                method="empty",
+                page_count=1,
+                char_count=0,
+                had_ocr_fallback=False,
+            )
         ocr_text = ocr_service.run_ocr_on_image_bytes(file_bytes)
         cleaned = normalization_service.clean_text(ocr_text)
         return ExtractionResult(

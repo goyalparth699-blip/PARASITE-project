@@ -56,6 +56,7 @@ def validate_and_score(
     document_type: str,
     extracted_fields: dict[str, Any],
     ai_confidence: float,
+    confidence_threshold: float = 0.60,
 ) -> ValidationResult:
     """
     Validate extracted fields against category schemas and calculate
@@ -102,9 +103,10 @@ def validate_and_score(
     composite_confidence = round(max(0.0, min(1.0, composite_confidence)), 2)
 
     # 4. Status determination
-    # Must meet >= 0.60 composite score and have no critical missing required fields
+    # Must meet >= confidence_threshold composite score and have no critical missing required fields
     has_critical_missing = present_required_count < len(required) and len(required) > 0
-    is_acceptable = composite_confidence >= 0.60 and not has_critical_missing
+    threshold = max(0.0, min(1.0, float(confidence_threshold)))
+    is_acceptable = composite_confidence >= threshold and not has_critical_missing
 
     target_status = "processed" if is_acceptable else "review_required"
 

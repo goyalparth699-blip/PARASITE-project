@@ -418,6 +418,52 @@ def approve_document_endpoint(
     return DocumentResponse.model_validate(doc)
 
 
+@router.get(
+    "/documents/{document_id}/relationships",
+    summary="Get relationships for a document",
+    description="Returns discovered and explicit relationships linking this document to other user documents.",
+)
+def get_document_relationships(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict]:
+    from app.services import relationship_service
+
+    document_service.get_document(db, document_id, user_id=current_user.id)
+    rels = relationship_service.get_relationships(db, current_user.id, document_id)
+    serialized: list[dict] = []
+    for rel in rels:
+        related_doc = rel.get("related_document")
+        serialized.append(
+            {
+                "id": str(rel["id"]),
+                "document_a_id": str(rel["document_a_id"]),
+                "document_b_id": str(rel["document_b_id"]),
+                "relationship_type": rel["relationship_type"],
+                "confidence": rel.get("confidence"),
+                "created_at": rel["created_at"].isoformat() if rel.get("created_at") else None,
+                "related_document": (
+                    {
+                        "id": str(related_doc["id"]),
+                        "original_filename": related_doc["original_filename"],
+                        "document_type": related_doc.get("document_type"),
+                        "status": related_doc.get("status"),
+                        "confidence_score": related_doc.get("confidence_score"),
+                        "created_at": (
+                            related_doc["created_at"].isoformat()
+                            if related_doc.get("created_at")
+                            else None
+                        ),
+                    }
+                    if related_doc
+                    else None
+                ),
+            }
+        )
+    return serialized
+
+
 
 # ── Watcher Endpoints ───────────────────────────────────────────────────────
 

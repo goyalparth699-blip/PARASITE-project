@@ -69,7 +69,9 @@ def get_document(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Document '{document_id}' not found.",
         )
-    if user_id is not None and doc.user_id is not None and doc.user_id != user_id:
+    # Enforce user-scoped access: documents with null user_id are legacy/unowned
+    # and should NOT be visible to authenticated users either.
+    if user_id is not None and doc.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Document '{document_id}' not found.",
