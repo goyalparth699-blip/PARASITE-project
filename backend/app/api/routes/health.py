@@ -43,7 +43,7 @@ def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="PARASITE API",
-        version="1.0.0",
+        version="2.0.0",
         timestamp=datetime.now(timezone.utc),
     )
 
@@ -80,26 +80,44 @@ def _check_postgres() -> ServiceStatus:
         from app.db.session import SessionLocal
         from sqlalchemy import text
         db = SessionLocal()
-        db.execute(text("SELECT 1"))
-        db.close()
-        return ServiceStatus(name="postgresql", status="ok", detail="Connected to parasite_db")
+        try:
+            db.execute(text("SELECT 1"))
+            ext = db.execute(
+                text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+            ).scalar()
+        finally:
+            db.close()
+        detail = (
+            f"Connected to parasite_db (pgvector {ext})"
+            if ext
+            else "Connected to parasite_db (pgvector not installed)"
+        )
+        return ServiceStatus(name="postgresql", status="ok", detail=detail)
     except Exception as e:
         return ServiceStatus(name="postgresql", status="error", detail=str(e)[:200])
 
 
 def _check_ollama() -> ServiceStatus:
     try:
-        import httpx
-        resp = httpx.get("http://localhost:11434/api/tags", timeout=3.0)
-        if resp.status_code == 200:
-            models = resp.json().get("models", [])
-            model_names = [m.get("name", "") for m in models[:5]]
+        from app.services import ai_service
+
+        health = ai_service.check_ollama_health()
+        if health.get("healthy"):
+            avail = health.get("available_models") or []
+            missing = health.get("missing_models") or []
+            detail = f"Models: {', '.join(avail[:6]) if avail else 'none loaded'}"
+            if missing:
+                detail += f" | Missing configured: {', '.join(missing)}"
             return ServiceStatus(
                 name="ollama",
-                status="ok",
-                detail=f"Models: {', '.join(model_names) if model_names else 'none loaded'}",
+                status="ok" if not missing else "error",
+                detail=detail,
             )
-        return ServiceStatus(name="ollama", status="error", detail=f"HTTP {resp.status_code}")
+        return ServiceStatus(
+            name="ollama",
+            status=health.get("status", "unavailable"),
+            detail=health.get("error") or "Ollama unavailable",
+        )
     except Exception as e:
         return ServiceStatus(name="ollama", status="unavailable", detail=str(e)[:200])
 

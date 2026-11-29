@@ -64,6 +64,8 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
         return None
     if not user.is_active:
         return None
+    if not user.password_hash:
+        return None
     if not verify_password(password, user.password_hash):
         return None
     return user
@@ -79,6 +81,9 @@ def change_user_password(
     Change user password after verifying the current password.
     Returns (success: bool, message: str).
     """
+    if not user.password_hash:
+        return False, "Password changes are not available for OAuth-only accounts."
+
     if not verify_password(current_password, user.password_hash):
         return False, "Current password does not match our records."
 

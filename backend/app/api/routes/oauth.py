@@ -6,6 +6,10 @@ When credentials are configured, these provide real OAuth flows.
 When not configured, they return informative errors.
 """
 
+import secrets
+import time
+from urllib.parse import urlencode
+
 import httpx
 import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -19,6 +23,44 @@ from app.models.user import User
 from app.schemas.user import TokenResponse, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["OAuth"])
+
+# In-memory CSRF state store (maps state -> expiry timestamp).
+_OAUTH_STATE_TTL_SECONDS = 600
+_oauth_states: dict[str, float] = {}
+
+
+def _create_oauth_state() -> str:
+    now = time.time()
+    expired = [k for k, exp in _oauth_states.items() if exp < now]
+    for k in expired:
+        _oauth_states.pop(k, None)
+    state = secrets.token_urlsafe(32)
+    _oauth_states[state] = now + _OAUTH_STATE_TTL_SECONDS
+    return state
+
+
+def _consume_oauth_state(state: str | None) -> bool:
+    if not state:
+        return False
+    exp = _oauth_states.pop(state, None)
+    return exp is not None and exp >= time.time()
+
+
+@router.get(
+    "/oauth/providers",
+    summary="Check configured OAuth providers",
+    description="Returns which social sign-in providers are configured on this server.",
+)
+def oauth_providers() -> dict[str, bool]:
+    return {
+        "google": bool(settings.google_client_id and settings.google_client_secret),
+        "apple": bool(
+            settings.apple_client_id
+            and settings.apple_team_id
+            and settings.apple_key_id
+            and settings.apple_private_key
+        ),
+    }
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -100,6 +142,9 @@ def google_login():
             ),
         )
 
+    # Generate CSRF state token
+    state = _create_oauth_state()
+
     params = {
         "client_id": settings.google_client_id,
         "redirect_uri": settings.google_redirect_uri,
@@ -107,8 +152,9 @@ def google_login():
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
+        "state": state,
     }
-    query = "&".join(f"{k}={v}" for k, v in params.items())
+    query = urlencode(params)
     return RedirectResponse(url=f"{GOOGLE_AUTH_URL}?{query}")
 
 
@@ -120,6 +166,7 @@ def google_login():
 async def google_callback(
     code: str | None = None,
     error: str | None = None,
+    state: str | None = None,
     db: Session = Depends(get_db),
 ):
     """Exchange authorization code for tokens, verify identity, create session."""
@@ -127,6 +174,13 @@ async def google_callback(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Google OAuth error: {error}",
+        )
+
+    # Validate CSRF state
+    if not _consume_oauth_state(state):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or missing OAuth state parameter (CSRF check failed).",
         )
 
     if not code:
@@ -199,7 +253,7 @@ async def google_callback(
 
     # Redirect to frontend with token as URL fragment (never in query string)
     frontend_url = settings.allowed_origins[0] if settings.allowed_origins else "http://localhost:3000"
-    redirect_url = f"{frontend_url}/login?oauth_token={token_resp.access_token}&oauth_provider=google"
+    redirect_url = f"{frontend_url}/login#oauth_token={token_resp.access_token}&oauth_provider=google"
     return RedirectResponse(url=redirect_url)
 
 
@@ -254,14 +308,16 @@ def apple_login():
             ),
         )
 
+    state = _create_oauth_state()
     params = {
         "client_id": settings.apple_client_id,
         "redirect_uri": settings.apple_redirect_uri,
         "response_type": "code",
         "scope": "name email",
         "response_mode": "form_post",
+        "state": state,
     }
-    query = "&".join(f"{k}={v}" for k, v in params.items())
+    query = urlencode(params)
     return RedirectResponse(url=f"{APPLE_AUTH_URL}?{query}")
 
 
@@ -278,12 +334,19 @@ async def apple_callback(
     form = await request.form()
     code = form.get("code")
     error_val = form.get("error")
+    state = form.get("state")
     user_data = form.get("user")  # JSON string, only on first auth
 
     if error_val:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Apple Sign In error: {error_val}",
+        )
+
+    if not _consume_oauth_state(str(state) if state else None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or missing OAuth state parameter (CSRF check failed).",
         )
 
     if not code:
@@ -394,7 +457,7 @@ async def apple_callback(
             token_resp = _issue_token(existing)
             frontend_url = settings.allowed_origins[0] if settings.allowed_origins else "http://localhost:3000"
             return RedirectResponse(
-                url=f"{frontend_url}/login?oauth_token={token_resp.access_token}&oauth_provider=apple"
+                url=f"{frontend_url}/login#oauth_token={token_resp.access_token}&oauth_provider=apple"
             )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -411,5 +474,5 @@ async def apple_callback(
 
     token_resp = _issue_token(user)
     frontend_url = settings.allowed_origins[0] if settings.allowed_origins else "http://localhost:3000"
-    redirect_url = f"{frontend_url}/login?oauth_token={token_resp.access_token}&oauth_provider=apple"
+    redirect_url = f"{frontend_url}/login#oauth_token={token_resp.access_token}&oauth_provider=apple"
     return RedirectResponse(url=redirect_url)

@@ -134,7 +134,13 @@ def change_password(
     response_model=UserResponse,
     summary="Seed default viva demonstration account",
 )
-def seed_demo_account(db: Session = Depends(get_db)) -> UserResponse:
-    """Seed or return the default student demonstration user account."""
+def seed_demo_account(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserResponse:
+    """Seed or return the default student demonstration user account.
+
+    Requires authentication to prevent abuse.
+    """
     demo_user = user_service.seed_default_demo_user(db)
     return UserResponse.model_validate(demo_user)

@@ -49,15 +49,32 @@ class Settings(BaseSettings):
     # ── OCR & AI ────────────────────────────────────────────────────────────
     tesseract_cmd: str = "/opt/homebrew/bin/tesseract"
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "hf.co/SulphurAI/Sulphur-2-base:latest"
-    ollama_timeout_seconds: float = 30.0
+    ollama_model: str = "qwen3:8b"  # Default / fast model
+
+    # Multi-tier AI model configuration
+    ai_fast_model: str = "qwen3:8b"       # Fast: classification, simple extraction
+    ai_balanced_model: str = "qwen3:8b"    # Balanced: structured extraction, chat
+    ai_max_model: str = "qwen3:8b"         # Max: complex analysis, comparison
+    ai_embed_model: str = "nomic-embed-text"  # Embedding model for semantic search
+
+    ollama_timeout_seconds: float = 60.0
+    ollama_connect_timeout: float = 5.0
+    ollama_keep_alive: str = "5m"
+    ai_temperature: float = 0.1
+    ai_max_tokens: int = 1024
+    ai_snippet_max_chars: int = 6000
+
+    # Embedding settings
+    embedding_dimensions: int = 768
+    embedding_chunk_size: int = 512
+    embedding_chunk_overlap: int = 64
 
     # ── API ─────────────────────────────────────────────────────────────────
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
 
     # ── Authentication & Security ───────────────────────────────────────────
-    jwt_secret_key: str = "parasite_secret_jwt_key_super_secure_college_project_viva_2026"
+    jwt_secret_key: str = "parasite_dev_key_change_in_production"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
 
