@@ -12,7 +12,7 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 
 # Make sure all models are imported so their metadata is registered
-from app.models.document import Document  # noqa: F401
+import app.models  # noqa: F401 — imports all models via __init__.py
 from app.db.session import Base
 from app.core.config import settings
 
