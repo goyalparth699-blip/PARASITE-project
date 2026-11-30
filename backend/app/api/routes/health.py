@@ -6,10 +6,14 @@ GET /health/diagnostics returns individual service connectivity checks.
 """
 
 from datetime import datetime, timezone
+import os
+import shutil
 from typing import Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
+
+from app.core.config import settings
 
 router = APIRouter()
 
@@ -125,15 +129,29 @@ def _check_ollama() -> ServiceStatus:
 def _check_tesseract() -> ServiceStatus:
     try:
         import subprocess
+
+        binary = None
+        if settings.tesseract_cmd and os.path.exists(settings.tesseract_cmd):
+            binary = settings.tesseract_cmd
+        else:
+            binary = shutil.which("tesseract")
+
+        if not binary:
+            return ServiceStatus(
+                name="tesseract",
+                status="unavailable",
+                detail="Tesseract binary not found on PATH or TESSERACT_CMD",
+            )
+
         result = subprocess.run(
-            ["/opt/homebrew/bin/tesseract", "--version"],
+            [binary, "--version"],
             capture_output=True, text=True, timeout=5,
         )
         if result.returncode == 0:
             version_line = result.stdout.strip().split("\n")[0] if result.stdout else result.stderr.strip().split("\n")[0]
-            return ServiceStatus(name="tesseract", status="ok", detail=version_line)
+            return ServiceStatus(name="tesseract", status="ok", detail=f"{version_line} ({binary})")
         return ServiceStatus(name="tesseract", status="error", detail=result.stderr[:200])
     except FileNotFoundError:
-        return ServiceStatus(name="tesseract", status="unavailable", detail="Binary not found at /opt/homebrew/bin/tesseract")
+        return ServiceStatus(name="tesseract", status="unavailable", detail="Tesseract binary not found")
     except Exception as e:
         return ServiceStatus(name="tesseract", status="error", detail=str(e)[:200])

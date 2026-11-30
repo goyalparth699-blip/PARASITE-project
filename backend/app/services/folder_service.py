@@ -15,9 +15,30 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.watched_folder import WatchedFolder
 from app.schemas.watched_folder import WatchedFolderCreate, WatchedFolderUpdate
 from app.services import storage_service
+
+
+def _ensure_allowed_folder_path(resolved_path: str) -> str:
+    """In production/restricted mode, constrain watched folders inside storage_root."""
+    if not settings.should_restrict_watched_folders:
+        return resolved_path
+
+    storage_root = storage_service.get_storage_root().resolve()
+    candidate = Path(resolved_path).resolve()
+    try:
+        candidate.relative_to(storage_root)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "In production mode, watched folders must reside inside the configured "
+                "storage directory (e.g. 'storage/incoming' or a subfolder)."
+            ),
+        )
+    return str(candidate)
 
 
 def list_watched_folders(
@@ -96,6 +117,8 @@ def create_watched_folder(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A valid folder path must be provided.",
         )
+
+    resolved_path = _ensure_allowed_folder_path(resolved_path)
 
     # Check for duplicate path for this specific user
     stmt = select(WatchedFolder).where(WatchedFolder.folder_path == resolved_path)

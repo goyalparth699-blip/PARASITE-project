@@ -6,10 +6,12 @@ or a .env file. All secrets are read from the environment; nothing is
 hardcoded here.
 """
 
-from typing import Any
 from functools import lru_cache
-from pydantic import Field
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_JWT_FALLBACK = "parasite_dev_key_change_in_production"
 
 
 class Settings(BaseSettings):
@@ -22,7 +24,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # ── Runtime Environment ─────────────────────────────────────────────────
+    environment: str = "development"  # "development" | "production"
+    restrict_watched_folders: bool = False
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in ("production", "prod")
+
+    @property
+    def should_restrict_watched_folders(self) -> bool:
+        return self.restrict_watched_folders or self.is_production
+
     # ── PostgreSQL ──────────────────────────────────────────────────────────
+    database_url_raw: str = Field(default="", alias="database_url")
     postgres_user: str = "parasite_user"
     postgres_password: str = "password"
     postgres_db: str = "parasite_db"
@@ -31,7 +46,27 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
-        """Assemble the SQLAlchemy connection string from individual parts."""
+        """Return normalized PostgreSQL SQLAlchemy URL.
+
+        Prefers DATABASE_URL (for managed hosts like Neon/Supabase/Render),
+        normalizing postgres:// and postgresql:// to postgresql+psycopg:// while
+        preserving SSL parameters. Falls back to POSTGRES_* parts locally.
+        """
+        raw = self.database_url_raw.strip()
+        if raw:
+            if raw.startswith("postgres://"):
+                raw = "postgresql+psycopg://" + raw[len("postgres://") :]
+            elif raw.startswith("postgresql://"):
+                raw = "postgresql+psycopg://" + raw[len("postgresql://") :]
+
+            parts = urlsplit(raw)
+            host = (parts.hostname or "").lower()
+            query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
+            if self.is_production and host not in ("", "localhost", "127.0.0.1") and "sslmode" not in query_params:
+                query_params["sslmode"] = "require"
+            new_query = urlencode(query_params)
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+
         return (
             f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
@@ -74,9 +109,19 @@ class Settings(BaseSettings):
     backend_port: int = 8000
 
     # ── Authentication & Security ───────────────────────────────────────────
-    jwt_secret_key: str = "parasite_dev_key_change_in_production"
+    jwt_secret_key: str = _DEV_JWT_FALLBACK
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
+
+    @model_validator(mode="after")
+    def _validate_production_security(self) -> "Settings":
+        if self.is_production:
+            secret = (self.jwt_secret_key or "").strip()
+            if not secret or secret == _DEV_JWT_FALLBACK or len(secret) < 16:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be explicitly configured (>= 16 characters) in production."
+                )
+        return self
 
     # ── OAuth / Social Sign-In ─────────────────────────────────────────────
     # Google OAuth 2.0

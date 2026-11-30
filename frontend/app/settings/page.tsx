@@ -50,6 +50,9 @@ import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { ErrorAlert } from "@/components/ui/ErrorAlert";
 import type { UserSettings } from "@/types";
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
 export default function SettingsPage() {
   const { user, updateProfile, changePassword, logout } = useAuth();
   const [settings, setSettings] = useState<UserSettings | null>(null);
@@ -925,35 +928,37 @@ export default function SettingsPage() {
 
                   <div className="rounded-lg border border-white/[0.06] bg-black/30 p-4 space-y-3 text-xs leading-relaxed text-white/70">
                     <p>
-                      PARASITE is engineered around an offline-first architecture. No document data, extracted text, metadata, or file hashes are ever transmitted over external networks or third-party cloud LLMs.
+                      PARASITE is engineered around a self-hosted, private-AI architecture. Document parsing, OCR, embeddings, and inference run through your configured backend, PostgreSQL database, and private Ollama server rather than third-party commercial LLM APIs.
                     </p>
                     <ul className="list-disc pl-5 space-y-1.5 text-white/60">
                       <li>
-                        <strong className="text-white/90">OCR Engine:</strong> Runs locally on your machine via standard Tesseract 5.5.4 binaries.
+                        <strong className="text-white/90">OCR Engine:</strong> Runs on the backend host via Tesseract OCR.
                       </li>
                       <li>
-                        <strong className="text-white/90">AI Model:</strong> Runs on your local GPU/CPU via Ollama at <code className="text-indigo-300">http://localhost:11434</code>.
+                        <strong className="text-white/90">AI Model:</strong> Runs on your private Ollama server via the backend <code className="text-indigo-300">OLLAMA_BASE_URL</code> configuration.
                       </li>
                       <li>
-                        <strong className="text-white/90">Database:</strong> Stored locally inside your PostgreSQL 16 cluster on localhost port 5432.
+                        <strong className="text-white/90">Database:</strong> Stored inside your configured PostgreSQL cluster with pgvector embeddings.
                       </li>
                       <li>
-                        <strong className="text-white/90">Filesystem:</strong> Deterministic file movement and SHA-256 deduplication run strictly within the project directory.
+                        <strong className="text-white/90">Filesystem:</strong> Deterministic file organization and SHA-256 deduplication run strictly within the backend storage root.
                       </li>
                     </ul>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
-                      <p className="text-white/40 uppercase text-[10px]">Cloud Calls</p>
+                      <p className="text-white/40 uppercase text-[10px]">Commercial AI APIs</p>
                       <p className="text-emerald-400 font-bold text-lg mt-0.5">0</p>
-                      <p className="text-white/30 text-[11px]">Strictly zero outbound APIs</p>
+                      <p className="text-white/30 text-[11px]">Private Ollama inference only</p>
                     </div>
 
                     <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
                       <p className="text-white/40 uppercase text-[10px]">Active Model</p>
-                      <p className="text-indigo-400 font-bold text-sm mt-1 truncate">Qwen 3.5 9.2B</p>
-                      <p className="text-white/30 text-[11px]">via Ollama local runtime</p>
+                      <p className="text-indigo-400 font-bold text-sm mt-1 truncate">
+                        {diagnostics?.services?.find((s) => s.name === "ollama")?.detail ?? "Configured Ollama"}
+                      </p>
+                      <p className="text-white/30 text-[11px]">via configured Ollama runtime</p>
                     </div>
 
                     <div className="rounded-lg border border-white/[0.06] bg-white/[0.01] p-3 text-center">
@@ -1011,7 +1016,7 @@ export default function SettingsPage() {
                       </span>
                     </div>
                     <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                      <p>Host: http://localhost:8000</p>
+                      <p>Host: {API_BASE_URL}</p>
                       <p>Status: {health?.status ?? "unknown"}</p>
                       <p>Last Ping: {health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "—"}</p>
                     </div>
@@ -1030,7 +1035,7 @@ export default function SettingsPage() {
                             </div>
                             <div>
                               <h4 className="text-sm font-semibold text-white">PostgreSQL Database</h4>
-                              <p className="text-xs text-white/40">PostgreSQL 16 · Relational & Audit</p>
+                              <p className="text-xs text-white/40">PostgreSQL · Relational & Vector</p>
                             </div>
                           </div>
                           <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
@@ -1047,8 +1052,8 @@ export default function SettingsPage() {
                           </span>
                         </div>
                         <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                          <p>Database: parasite_db</p>
-                          <p>Port: 5432 (Local Unix/TCP socket)</p>
+                          <p>Engine: PostgreSQL + pgvector</p>
+                          <p>Connection: Configured DATABASE_URL</p>
                           <p>Detail: {pg?.detail ?? "—"}</p>
                         </div>
                       </div>
@@ -1067,7 +1072,7 @@ export default function SettingsPage() {
                               <Bot className="h-5 w-5" />
                             </div>
                             <div>
-                              <h4 className="text-sm font-semibold text-white">Local Ollama LLM</h4>
+                              <h4 className="text-sm font-semibold text-white">Ollama LLM</h4>
                               <p className="text-xs text-white/40">Structured AI Extraction Engine</p>
                             </div>
                           </div>
@@ -1085,7 +1090,7 @@ export default function SettingsPage() {
                           </span>
                         </div>
                         <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                          <p>Endpoint: http://localhost:11434/api/generate</p>
+                          <p>Runtime: Configured OLLAMA_BASE_URL</p>
                           <p>{ollama?.detail ?? "—"}</p>
                           <p>Format: JSON Schema Constrained</p>
                         </div>
@@ -1123,7 +1128,7 @@ export default function SettingsPage() {
                           </span>
                         </div>
                         <div className="mt-4 space-y-1.5 text-xs font-mono text-white/60 bg-black/30 p-3 rounded-lg border border-white/[0.04]">
-                          <p>Binary: /opt/homebrew/bin/tesseract</p>
+                          <p>Binary: TESSERACT_CMD / system PATH</p>
                           <p>Version: {tess?.detail ?? "—"}</p>
                           <p>Language: eng (English)</p>
                         </div>
